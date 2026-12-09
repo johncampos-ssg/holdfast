@@ -119,6 +119,7 @@ function render() {
   $("#vatlock").hidden = !lock;
   if (lock) $("#vat-reason").textContent = S.vatLock.reason;
 
+  if (!$("#view-setup").hidden) renderSetupIntro();
   renderSlab(running, pct);
   renderFacts();
   if (!$("#view-now").hidden) drawCharts();
@@ -276,8 +277,21 @@ $("#change-printer").addEventListener("click", (e) => { e.preventDefault(); show
 
 // ---------------- setup ----------------
 let sentToSetup = false;
+// What the page says above the steps depends on what Holdfast is connected to right now.
+function renderSetupIntro() {
+  const cur = $("#setup-current"), st = S?.setup, online = S?.connection.state === "online";
+  if (!st) { cur.hidden = true; return; }
+  if (S.demo) {
+    $("#setup-h").textContent = "Connect your printer";
+    cur.innerHTML = "<b>This is a preview of setup.</b> The demo is already connected to its pretend printer, which is why the top of the page says Connected. Checking here asks the pretend printer, never the address you type, and nothing is saved.";
+  } else if (st.configured) {
+    $("#setup-h").textContent = "Change printer";
+    cur.innerHTML = `${online ? "Connected now to" : "Set up now:"} <b>${esc(st.model || "your printer")}</b> at <b>${esc(st.address)}</b>. Checking another address leaves this connection alone; only <b>Use this printer</b> switches.`;
+  } else { $("#setup-h").textContent = "Connect your printer"; cur.hidden = true; return; }
+  cur.hidden = false;
+}
 function openSetup() {
-  $("#setup-demo").hidden = !S?.demo;
+  renderSetupIntro();
   const ip = $("#setup-ip");
   if (!ip.value && S?.setup?.address) ip.value = S.setup.address;
   $("#setup-found").hidden = true; $("#setup-error").hidden = true;

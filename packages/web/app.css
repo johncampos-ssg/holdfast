@@ -266,7 +266,9 @@ legend { font-weight: 600; font-size: 14px; margin-bottom: 8px; padding: 0; }
 .foot { padding: 32px var(--gap) 48px; color: var(--muted); font-size: 12.5px; max-width: 1320px; margin: 0 auto; }
 
 /* ---------- setup ---------- */
-.setup-demo { margin-top: 14px; max-width: 58ch; color: var(--paused); font-weight: 500; }
+.setup-current { margin-top: 18px; max-width: 58ch; padding-left: 14px; border-left: 3px solid var(--line); color: var(--muted); }
+.setup-current b { color: var(--ink); font-weight: 500; }
+body[data-demo="1"] .setup-current { border-left-color: var(--paused); }
 .steps { list-style: none; padding: 0; margin-top: 36px; max-width: 760px; border-top: 1px solid var(--line); }
 .steps > li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 12px; padding: 26px 0 28px; border-bottom: 1px solid var(--line); }
 .step-n { font-family: var(--display); font-weight: 200; font-size: 64px; line-height: 0.8; color: var(--muted); font-variant-numeric: tabular-nums; }
