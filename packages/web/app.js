@@ -24,13 +24,14 @@ let peel = [], tempHistory = [];
 let scene = null, sceneModelFor = null, view = "3d";
 
 // ---------------- routing ----------------
-const TABS = { "/": "now", "/send": "send", "/prints": "prints" };
+const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/setup": "setup" };
 function show(tab, push = true) {
-  for (const v of ["now", "send", "prints"]) $(`#view-${v}`).hidden = v !== tab;
+  for (const v of ["now", "send", "prints", "setup"]) $(`#view-${v}`).hidden = v !== tab;
   for (const a of $$(".tabs a")) a.toggleAttribute("aria-current", a.dataset.tab === tab), a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : 0;
   if (push) history.pushState(null, "", Object.keys(TABS).find((k) => TABS[k] === tab));
   if (tab === "send") loadLibrary();
   if (tab === "prints") loadHistory();
+  if (tab === "setup") openSetup();
   if (tab === "now") { requestAnimationFrame(() => { scene?.resize(); drawCharts(); }); setCamera(view === "cam"); } else setCamera(false);
 }
 for (const a of $$(".tabs a")) a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.tab); });
@@ -54,18 +55,21 @@ const HEAD = {
   idle: "Ready", starting: "Warming up", printing: "Printing", paused: "Paused", unchecked: "Did it stick?", held: "Held",
   dropped: "Nothing on the plate", unsure: "Not sure it held", stopped: "Stopped", error: "Ended with an error",
 };
-const CONN = { starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline", kicked: "In use elsewhere", held: "Waiting for you", released: "Let go" };
+const CONN = { setup: "Not set up", starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline", kicked: "In use elsewhere", held: "Waiting for you", released: "Let go" };
 
 function render() {
   if (!S) return;
   const b = document.body, c = S.connection, j = S.job, phase = S.phase;
   b.dataset.phase = phase; b.dataset.conn = c.state;
   $("#conn-text").textContent = CONN[c.state] || c.state;
-  $(".machine-name").textContent = S.demo ? "Demo printer (pretend, not your P1)" : "Anycubic Photon P1";
+  $(".machine-name").textContent = S.demo ? "Demo printer (pretend, not your P1)" : S.setup && !S.setup.configured ? "No printer yet" : S.setup?.model || "Anycubic Photon P1";
+  // First run: no printer yet, so the app opens on its setup page (once; the person can still look around).
+  if (S.setup && !S.setup.configured && !sentToSetup) { sentToSetup = true; if ($("#view-setup").hidden) show("setup"); }
   b.dataset.demo = S.demo ? "1" : "";
 
   let head = HEAD[phase] || phase;
-  if (c.state === "offline") head = "Can't reach the printer";
+  if (c.state === "setup") head = "No printer yet";
+  else if (c.state === "offline") head = "Can't reach the printer";
   else if (c.state === "kicked") head = "The printer is in use elsewhere";
   else if (c.state === "held") head = "Waiting for you";
   else if (c.state === "released") head = `Let go of the printer until ${clock(c.until)}`;
@@ -105,6 +109,7 @@ function render() {
   pause.textContent = phase === "paused" ? "Paused" : "Pause";
   $("#light").disabled = c.state !== "online";
   $("#light").setAttribute("aria-pressed", String(S.printer.light === 1));
+  $("#change-printer").textContent = S.setup?.configured ? "Change printer" : "Set up your printer";
   $("#reconnect").hidden = !["held", "offline", "released", "kicked"].includes(c.state);
   $("#reconnect").textContent = c.state === "released" ? "Take the printer back now" : "Connect again now";
 
@@ -137,7 +142,7 @@ function renderSlab(running, pct) {
   else ep.hidden = true;
   const file = running ? j.file : last?.file;
   const cap = $("#slab-caption");
-  if (view === "cam") cap.innerHTML = S.camera.available ? `<b>Live camera</b> ${S.camera.live ? "about 3 pictures a second" : "starting"}` : esc(S.camera.detail);
+  if (view === "cam") cap.innerHTML = S.camera.available ? (S.camera.live ? `<span class="live-dot" aria-hidden="true"></span><b>Live</b> from the printer's camera` : "<b>Camera</b> starting") : esc(S.camera.detail);
   else if (view === "replay") cap.innerHTML = `<b>Time-lapse</b> of ${esc(last?.file ?? "the last print")}`;
   else if (!ep.hidden) cap.innerHTML = `<b>End photo</b> taken with the light on, plate raised`;
   else cap.innerHTML = file ? `<b>${esc(file)}</b> ${running ? `layer ${j.layer ?? 0}${j.total ? ` of ${j.total}` : ""}` : ""}${sceneModelFor === file ? "" : sceneModelFor === false ? " (no 3D model for this file)" : ""}` : "The build plate, parked";
@@ -266,6 +271,38 @@ $("#vat-ok").addEventListener("change", (e) => ($("#vat-done").disabled = !e.cur
 $("#vat-done").addEventListener("click", async () => { try { await api("/vat/checked", {}); $("#vat-ok").checked = false; } catch (err) { flash(err.message); } });
 for (const b of $$("[data-release]")) b.addEventListener("click", async () => { try { await api("/connection/release", { minutes: Number(b.dataset.release) }); } catch (err) { flash(err.message); } });
 $("#reconnect").addEventListener("click", async () => { try { await api(S?.connection.state === "released" ? "/connection/return" : "/connection/retry", {}); } catch (err) { flash(err.message); } });
+
+$("#change-printer").addEventListener("click", (e) => { e.preventDefault(); show("setup"); });
+
+// ---------------- setup ----------------
+let sentToSetup = false;
+function openSetup() {
+  $("#setup-demo").hidden = !S?.demo;
+  const ip = $("#setup-ip");
+  if (!ip.value && S?.setup?.address) ip.value = S.setup.address;
+  $("#setup-found").hidden = true; $("#setup-error").hidden = true;
+}
+function setupError(text) { const e = $("#setup-error"); e.textContent = text; e.hidden = !text; }
+$("#setup-ip").addEventListener("input", () => { $("#setup-found").hidden = true; setupError(""); });
+$("#setup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#setup-check"), address = $("#setup-ip").value.trim();
+  $("#setup-found").hidden = true; setupError("");
+  if (!address) return setupError("Type the printer's address first.");
+  btn.disabled = true; btn.textContent = "Checking";
+  try {
+    const r = await api("/setup/check", { address });
+    if (!r.ok) setupError(r.text);
+    else { $("#setup-found-text").textContent = r.text; $("#setup-use").hidden = !!r.demo; $("#setup-found").hidden = false; }
+  } catch (err) { setupError(err.message); }
+  btn.disabled = false; btn.textContent = "Check";
+});
+$("#setup-use").addEventListener("click", async (e) => {
+  const btn = e.currentTarget; btn.disabled = true;
+  try { await api("/setup/printer", { address: $("#setup-ip").value.trim() }); show("now"); }
+  catch (err) { setupError(err.message); }
+  btn.disabled = false;
+});
 
 // ---------------- send ----------------
 async function loadLibrary() {

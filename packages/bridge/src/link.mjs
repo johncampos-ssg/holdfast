@@ -50,6 +50,7 @@ export class PrinterLink extends EventEmitter {
         catch (e) { this.setStatus("offline", e.message); await this.wait(15000); continue; }
       }
       if (this.held) { this.setStatus("held", this.held); await this.wait(24 * 3600e3); continue; }
+      if (!this.o.ip) { this.setStatus("setup", "No printer set up yet."); await this.wait(24 * 3600e3); continue; }
       this.setStatus("connecting");
       let openedAt = 0;
       try {
@@ -71,6 +72,7 @@ export class PrinterLink extends EventEmitter {
       this.s = null;
       if (this.stopped) break;
       if (this.release) continue;
+      if (this.retargeted) { this.retargeted = false; continue; }   // we closed it ourselves to switch printers
       // Kicked: we were connected and the printer closed us (another app took the connection). Don't fight.
       if (openedAt && Date.now() - openedAt > 1000) {
         const now = Date.now();
@@ -97,6 +99,12 @@ export class PrinterLink extends EventEmitter {
     this.release = { until: Date.now() + minutes * 60000 };
     this.freeLock?.(); this.freeLock = null;
     try { this.s?.close(); } catch {}
+    this.wake?.();
+  }
+  /** Point the link at a (new) printer address. Closes any current session; never counts as being kicked. */
+  setTarget(ip) {
+    this.o.ip = ip; this.held = null; this.kicks = []; this.release = null;
+    if (this.s) { this.retargeted = true; try { this.s.close(); } catch {} }
     this.wake?.();
   }
   endRelease() { if (this.release) { this.release.until = 0; this.wake?.(); } }

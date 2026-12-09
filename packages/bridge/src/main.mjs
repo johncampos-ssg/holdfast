@@ -2,7 +2,8 @@
 // Holdfast bridge: the one always-on program that talks to the printer and serves the app.
 //
 //   node packages/bridge/src/main.mjs --demo                   run against the built-in fake printer
-//   node packages/bridge/src/main.mjs --printer <address>      run against a real printer (LAN mode on)
+//   node packages/bridge/src/main.mjs                          open the app and set up the printer there
+//   node packages/bridge/src/main.mjs --printer <address>      or give the printer's address here (LAN mode on)
 //
 // Options (or environment):
 //   --listen <host>     address to listen on (HOLDFAST_LISTEN, default 127.0.0.1). Private networks only.
@@ -50,7 +51,10 @@ fs.mkdirSync(path.join(config.dataDir, "photos"), { recursive: true });
 const store = openStore(config.dataDir);
 
 // ---- the printer (or the fake one) ----
-let ip = config.printer, httpPort, cameraPort, fake = null, demoLoop = null;
+// Where the address comes from: --printer (or HOLDFAST_PRINTER), else the one saved by the setup page.
+// With neither, the bridge starts anyway and the app opens on its setup page.
+let ip = null, httpPort, cameraPort, fake = null, demoLoop = null;
+const legacy = () => { try { return JSON.parse(fs.readFileSync(path.join(config.dataDir, "printer.json"), "utf8")); } catch { return null; } };
 if (config.demo) {
   const { startFakePrinter, demoPp1 } = await import("../../fake-printer/src/index.mjs");
   fake = await startFakePrinter();
@@ -59,13 +63,11 @@ if (config.demo) {
   fake.printer.autoStart = { total: 300, layerMs: 1200 / speed, timeScale: 9 };
   demoLoop = { fake, demoPp1, speed };
   log(`demo mode: fake printer on 127.0.0.1 (http ${httpPort}, camera ${cameraPort})`);
-} else if (!ip) {
-  const saved = (() => { try { return JSON.parse(fs.readFileSync(path.join(config.dataDir, "printer.json"), "utf8")); } catch { return null; } })();
-  ip = saved?.ip;
-  if (!ip) { console.error("No printer address. Run with --printer <address> (or --demo to try it without a printer)."); process.exit(2); }
-}
-if (!config.demo) {
-  fs.writeFileSync(path.join(config.dataDir, "printer.json"), JSON.stringify({ ip }), { mode: 0o600 });
+} else {
+  const saved = store.get("printer") ?? (legacy()?.ip ? { ip: legacy().ip } : null);
+  if (config.printer) { ip = config.printer; if (saved?.ip !== ip) store.set("printer", { ip, at: Date.now(), from: "command line" }); }
+  else ip = saved?.ip ?? null;
+  if (!ip) log("no printer set up yet: open the app to connect one");
   // For tests against the fake printer only (it listens on random ports).
   httpPort = Number(process.env.HOLDFAST_PRINTER_HTTP_PORT) || undefined;
   cameraPort = Number(process.env.HOLDFAST_PRINTER_CAMERA_PORT) || undefined;
@@ -73,13 +75,15 @@ if (!config.demo) {
 
 const model = new Model(store);
 model.s.demo = config.demo;
+const savedPrinter = store.get("printer");
+model.s.setup = config.demo ? { configured: true, demo: true, model: "Anycubic Photon P1" } : { configured: !!ip, address: ip, model: savedPrinter?.model ?? null };
 const envMs = (k) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : undefined);   // test-only timing overrides
 const link = new PrinterLink({ ip, httpPort, lockFile: path.join(config.dataDir, "holdfast.lock"), log,
   ...(envMs("HOLDFAST_KICK_WAIT_MS") && { kickWait: envMs("HOLDFAST_KICK_WAIT_MS") }), ...(envMs("HOLDFAST_MIN_BACKOFF_MS") && { minBackoff: envMs("HOLDFAST_MIN_BACKOFF_MS") }) });
 link.on("status", (st) => { model.setConnection(st); if (st.state !== "online") model.setCamera({ live: false }); });
 link.on("message", (msg) => model.onMessage(msg));
 link.on("dropped", (why) => log("printer dropped the connection:", why));
-const camera = new Camera({ link, model, ip, port: cameraPort, log });
+const camera = new Camera({ link, model, port: cameraPort, log });
 const lib = new Library(config.dataDir, store, model);
 const timelapse = new Timelapse({ dir: config.dataDir, camera, model, store, log, buildDelayMs: config.demo ? 15000 : envMs("HOLDFAST_TIMELAPSE_DELAY_MS") ?? 60000 });
 const requests = new Requests(store, model, link, lib, { log, watchMs: Number(process.env.HOLDFAST_START_WATCH_MS) || undefined });
@@ -114,7 +118,38 @@ model.on("finished", async ({ printId, file }) => {
 const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you" };
 model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KINDS[al.kind], body: al.text, tag: al.kind, url: "/" }); });
 
-const server = createServer({ model, link, camera, store, lib, requests, push, config, log, endPhoto, timelapse });
+// ---- setup: check an address, then use it ----
+const { addressProblem, checkPrinter } = await import("./setup.mjs");
+const allowLoopback = process.env.HOLDFAST_ALLOW_LOOPBACK_PRINTER === "1";   // tests against the fake printer only
+let checking = false;
+const setup = {
+  async check(address) {
+    // The demo never contacts the typed address: it always asks its own pretend printer.
+    const why = addressProblem(address, { allowLoopback }); if (why) return { status: 400, error: why };
+    if (checking) return { status: 429, error: "One check at a time. Try again in a moment." };
+    checking = true;
+    try {
+      const r = await checkPrinter(config.demo ? "127.0.0.1" : String(address).trim(), { httpPort });
+      return { status: 200, result: config.demo ? { ...r, demo: true, text: `${r.text} (This is the demo: it asked the pretend printer, not that address.)` } : r };
+    } finally { checking = false; }
+  },
+  async use(address) {
+    if (config.demo) return { status: 409, error: "The demo always uses its pretend printer. Nothing was saved." };
+    if (["starting", "printing", "paused"].includes(model.s.phase)) return { status: 409, error: "A print is running. Change the printer after it ends." };
+    const c = await setup.check(address);
+    if (c.error) return c;
+    if (!c.result.ok) return { status: 409, error: c.result.text };
+    ip = String(address).trim();
+    store.set("printer", { ip, model: c.result.model, at: Date.now(), from: "setup page" });
+    store.event("setup", `Printer set up: ${c.result.model}`);
+    model.s.setup = { configured: true, address: ip, model: c.result.model };
+    link.setTarget(ip);
+    model.changed();
+    return { status: 200, result: c.result };
+  },
+};
+
+const server = createServer({ model, link, camera, store, lib, requests, push, config, log, endPhoto, timelapse, setup });
 server.listen(config.port, config.listen, () => log(`Holdfast is listening on http://${config.listen}:${config.port}`));
 // Demo: the demo part is made once (it takes a few seconds) and kept, before connecting.
 if (demoLoop && !lib.get("demo-part.pp1")) lib.add("demo-part.pp1", demoLoop.demoPp1());

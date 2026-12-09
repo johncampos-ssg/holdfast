@@ -33,6 +33,9 @@ const PATTERNS = [
   ["Linear key", /\blin_api_[A-Za-z0-9]{20,}\b/],
   ["API key", /\bsk-[A-Za-z0-9_-]{20,}\b/],
 ];
+// Made-up example addresses the setup page and its tests need ("like 192.168.1.50"). Exact matches only.
+const EXAMPLES = ["192.168.1.50", "192.168.1.5", "192.168.1.256", "10.0.0.7", "172.16.4.2", "172.31.255.1"];
+const EXAMPLE_RE = new RegExp(`(?<!\\d|\\d\\.)(?:${EXAMPLES.map((e) => e.replace(/\./g, "\\.")).join("|")})(?!\\d|\\.\\d)`, "g");
 // The redaction code and its test must spell out the patterns they hide; they are checked for the denylist only.
 const PATTERN_EXEMPT = new Set(["packages/protocol/src/redact.mjs", "packages/protocol/test/redact.test.mjs", "scripts/scrub-check.mjs"]);
 
@@ -46,7 +49,8 @@ for (const f of files) {
   if (/\.(woff2?|ttf|png|jpg|ico)$/i.test(f)) continue;
   const text = buf.toString("utf8");
   text.split("\n").forEach((line, i) => {
-    if (!PATTERN_EXEMPT.has(f)) for (const [what, re] of PATTERNS) if (re.test(line)) problems.push(`${f}:${i + 1}: ${what}`);
+    const bare = line.replace(EXAMPLE_RE, "[example]");
+    if (!PATTERN_EXEMPT.has(f)) for (const [what, re] of PATTERNS) if (re.test(bare)) problems.push(`${f}:${i + 1}: ${what}`);
     for (const { re } of denyRes) if (re.test(line)) problems.push(`${f}:${i + 1}: private denylist match`);
   });
   for (const { re } of denyRes) if (re.test(f)) problems.push(`${f}: private denylist match in the file name`);

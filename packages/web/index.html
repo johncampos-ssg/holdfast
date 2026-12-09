@@ -128,6 +128,7 @@
         <button class="btn btn-quiet" data-release="15" type="button">Let go for 15 min</button>
         <button class="btn btn-quiet" data-release="60" type="button">Let go for 1 hour</button>
         <button class="btn btn-quiet" id="reconnect" type="button" hidden>Connect again now</button>
+        <a class="btn btn-quiet" href="/setup" id="change-printer">Change printer</a>
       </div>
     </section>
   </section>
@@ -148,6 +149,53 @@
     <p class="form-error" id="send-error" role="alert" hidden></p>
     <ul class="library" id="library"></ul>
     <p class="empty" id="library-empty" hidden>No files yet. Choose a .pp1 above to see its report and its 3D model.</p>
+  </section>
+
+  <!-- ================= SETUP ================= -->
+  <section class="view" id="view-setup" hidden aria-labelledby="setup-h">
+    <div class="send-head">
+      <h1 id="setup-h" class="title">Connect your printer</h1>
+      <p>Holdfast talks to the printer over your home network. No cloud account, nothing leaves the house. It takes about two minutes.</p>
+      <p class="setup-demo" id="setup-demo" hidden>This is the demo. Checking asks the pretend printer, never the address you type, and nothing is saved.</p>
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="step-n" aria-hidden="true">1</span>
+        <div>
+          <h2>Turn on LAN mode on the printer</h2>
+          <p>On the printer's touchscreen, open the network settings and switch on <b>LAN mode</b>. The printer then answers apps on your home network instead of the cloud.</p>
+          <p class="step-aside">The printer must be on the same Wi-Fi as the computer running Holdfast.</p>
+        </div>
+      </li>
+      <li>
+        <span class="step-n" aria-hidden="true">2</span>
+        <div>
+          <h2>Find the printer's address</h2>
+          <p>The same screen shows the printer's IP address: four numbers with dots, like <b>192.168.1.50</b>.</p>
+          <p class="step-aside">Worth doing once: in your router's settings, reserve that address for the printer (it's called a DHCP reservation), so it never changes.</p>
+        </div>
+      </li>
+      <li>
+        <span class="step-n" aria-hidden="true">3</span>
+        <div>
+          <h2>Type it here</h2>
+          <form class="setup-form" id="setup-form" novalidate>
+            <label for="setup-ip">Printer address</label>
+            <div class="setup-row">
+              <input id="setup-ip" name="address" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50" required>
+              <button class="btn" type="submit" id="setup-check">Check</button>
+            </div>
+          </form>
+          <p class="form-error" id="setup-error" role="alert" hidden></p>
+          <div class="found" id="setup-found" hidden>
+            <p class="found-text" id="setup-found-text" role="status"></p>
+            <p class="step-aside">Checking only asked the printer what it is. Nothing on the printer was changed.</p>
+            <button class="btn" type="button" id="setup-use">Use this printer</button>
+          </div>
+        </div>
+      </li>
+    </ol>
+    <p class="setup-foot">The printer allows one app at a time. While Holdfast is connected, the Anycubic app and slicer can't reach it over LAN. When you need them, use <b>Let go</b> on the Now page.</p>
   </section>
 
   <!-- ================= PRINTS ================= -->

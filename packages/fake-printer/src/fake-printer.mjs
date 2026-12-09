@@ -60,7 +60,7 @@ export async function startFakePrinter({ host = "127.0.0.1", httpPort = 0, mqttP
   const httpSrv = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     const send = (o) => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(o)); };
-    if (req.method === "GET" && url.pathname === "/info") return send({ token: TOKEN, modelId: MODEL_ID, modelName: "Anycubic Photon P1", ctrlType: "lan", cn: "FAKE-SERIAL-0000", firmware: "5.0.7.5" });
+    if (req.method === "GET" && url.pathname === "/info") return send({ token: TOKEN, modelId: MODEL_ID, modelName: "Anycubic Photon P1", ctrlType: printer.ctrlType ?? "lan", cn: "FAKE-SERIAL-0000", firmware: "5.0.7.5" });
     if (req.method === "POST" && url.pathname === "/ctrl") {
       const ts = url.searchParams.get("ts"), nonce = url.searchParams.get("nonce");
       if (url.searchParams.get("sign") !== md5(md5(TOKEN.slice(0, 16)) + ts + nonce)) return send({ code: 19001 });

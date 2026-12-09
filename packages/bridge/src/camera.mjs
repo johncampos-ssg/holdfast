@@ -1,6 +1,6 @@
 // Camera relay. The bridge itself opens the printer's FLV stream and pipes the bytes into ffmpeg, so the printer
 // only ever sees the bridge's socket (closed cleanly by us) and a crashed ffmpeg can't leak a camera slot.
-// Browsers get MJPEG (about 3 pictures a second); stills come from the same process.
+// Browsers get MJPEG (about 6 pictures a second); stills come from the same process.
 // The camera runs on demand: it starts when someone watches or a photo is needed and stops 30 s after the last viewer.
 import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ const BOUNDARY = "holdfastframe";
 export class Camera {
   /** opts: { link, model, ip, port, log, idleMs, fps } */
   constructor(opts) {
-    this.o = { port: CAMERA_PORT, idleMs: 30000, fps: 3, ...opts };
+    this.o = { port: CAMERA_PORT, idleMs: 30000, fps: 6, ...opts };
     this.viewers = new Set();
     this.holds = 0;
     this.frame = null; this.frameAt = 0;
@@ -39,7 +39,7 @@ export class Camera {
 
   openUpstream(streamPath) {
     return new Promise((resolve) => {
-      const req = http.get({ host: this.o.ip, port: this.o.port, path: `/${streamPath}`, timeout: 8000 }, (res) => {
+      const req = http.get({ host: this.o.link.o.ip, port: this.o.port, path: `/${streamPath}`, timeout: 8000 }, (res) => {
         if (!/flv/i.test(res.headers["content-type"] || "")) { res.resume(); return resolve(false); }   // "ok" = stream not active
         const ff = spawn("ffmpeg", ["-loglevel", "error", "-fflags", "nobuffer+igndts+discardcorrupt", "-f", "flv", "-i", "pipe:0",
           "-vf", `fps=${this.o.fps}`, "-q:v", "5", "-f", "mjpeg", "pipe:1"], { stdio: ["pipe", "pipe", "ignore"] });

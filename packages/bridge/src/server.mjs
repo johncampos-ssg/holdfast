@@ -103,6 +103,11 @@ export function createServer(ctx) {
     store.event(action, `${action === "stop" ? "Stopped" : "Resumed"} from the app`); json(res, 200, { state: r.state, code: r.code });
   }, { write: true });
 
+  // ---- setup ----
+  const reply = (res, r) => (r.error ? fail(res, r.status, r.error) : json(res, r.status, r.result));
+  route("POST", "/api/v1/setup/check", async (req, res) => reply(res, await ctx.setup.check((await jsonBody(req)).address)), { write: true });
+  route("POST", "/api/v1/setup/printer", async (req, res) => reply(res, await ctx.setup.use((await jsonBody(req)).address)), { write: true });
+
   // ---- connection ----
   route("POST", "/api/v1/connection/release", async (req, res) => {
     const { minutes } = await jsonBody(req);
