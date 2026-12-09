@@ -1,0 +1,15 @@
+Holdfast
+Copyright 2026 the Holdfast authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes or builds on:
+
+- The LAN protocol description in modrzew/hass-anycubic-photon-p1, docs/protocol.md,
+  Copyright (c) 2026 Tomek Modrzyński, MIT License. Holdfast's protocol code is our own,
+  written from that description and our own observations.
+- Big Shoulders Display (SIL Open Font License 1.1) and Inter (SIL Open Font License 1.1),
+  bundled as web fonts with their licence files under packages/web/fonts/.
+- three.js (MIT License), vendored under packages/web/vendor/three/ with its licence.
+
+Not affiliated with or endorsed by Anycubic. Anycubic and Photon are trademarks of their owner.

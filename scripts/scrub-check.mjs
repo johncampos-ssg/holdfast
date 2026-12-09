@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Fails if anything private is about to be committed: home-network or Tailscale addresses, MAC addresses,
+// private keys, tokens, sliced print files, or any literal from the private denylist.
+//
+// The denylist (printer serial, names, hostnames...) is NOT in the repo. It comes from, in order:
+//   $HOLDFAST_SCRUB_DENYLIST (the text itself, used by CI from a repository secret), or
+//   ~/.config/holdfast/scrub-denylist.txt (one literal per line, # for comments).
+//
+//   node scripts/scrub-check.mjs            checks every tracked + staged file
+//   node scripts/scrub-check.mjs --history  also checks every commit message
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+
+const denyText = process.env.HOLDFAST_SCRUB_DENYLIST ?? (() => { try { return fs.readFileSync(path.join(os.homedir(), ".config/holdfast/scrub-denylist.txt"), "utf8"); } catch { return ""; } })();
+const deny = denyText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+if (!deny.length) console.warn("scrub-check: no private denylist found (only the generic patterns are checked)");
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const denyRes = deny.map((d) => ({ d, re: new RegExp(/^\w/.test(d) && /\w$/.test(d) ? `(?<![\\w])${esc(d)}(?![\\w])` : esc(d), "i") }));
+
+// Documentation ranges (192.0.2.x, 198.51.100.x, 203.0.113.x) and loopback are fine; real home ranges are not.
+const PATTERNS = [
+  ["home-network address", /\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b/],
+  ["Tailscale address", /\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b/],
+  ["tailnet name", /\b[a-z0-9-]+\.ts\.net\b/i],
+  ["MAC address", /\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b/i],
+  ["private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ["GitHub token", /\bgh[pousr]_[A-Za-z0-9]{30,}\b/],
+  ["Linear key", /\blin_api_[A-Za-z0-9]{20,}\b/],
+  ["API key", /\bsk-[A-Za-z0-9_-]{20,}\b/],
+];
+// The redaction code and its test must spell out the patterns they hide; they are checked for the denylist only.
+const PATTERN_EXEMPT = new Set(["packages/protocol/src/redact.mjs", "packages/protocol/test/redact.test.mjs", "scripts/scrub-check.mjs"]);
+
+const problems = [];
+for (const f of files) {
+  if (/\.(pp1|pwmx|pwma|ctb|goo|stl|3mf|step)$/i.test(f)) { problems.push(`${f}: print or model file (never commit these)`); continue; }
+  const full = path.join(root, f);
+  if (!fs.existsSync(full)) continue;
+  const buf = fs.readFileSync(full);
+  if (buf.includes(0) && !/\.(woff2?|ttf|png|jpg|ico)$/i.test(f)) { problems.push(`${f}: unexpected binary file`); continue; }
+  if (/\.(woff2?|ttf|png|jpg|ico)$/i.test(f)) continue;
+  const text = buf.toString("utf8");
+  text.split("\n").forEach((line, i) => {
+    if (!PATTERN_EXEMPT.has(f)) for (const [what, re] of PATTERNS) if (re.test(line)) problems.push(`${f}:${i + 1}: ${what}`);
+    for (const { re } of denyRes) if (re.test(line)) problems.push(`${f}:${i + 1}: private denylist match`);
+  });
+  for (const { re } of denyRes) if (re.test(f)) problems.push(`${f}: private denylist match in the file name`);
+}
+if (process.argv.includes("--history")) {
+  let log = "";
+  try { log = execFileSync("git", ["log", "--format=%B"], { cwd: root, encoding: "utf8" }); } catch {}
+  for (const { re } of denyRes) if (re.test(log)) problems.push("commit history: private denylist match");
+  for (const [what, re] of PATTERNS) if (re.test(log)) problems.push(`commit history: ${what}`);
+}
+
+if (problems.length) {
+  // Never echo the matched text: the report itself must not leak it.
+  console.error(`scrub-check FAILED (${problems.length}):\n  ${[...new Set(problems)].join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`scrub-check ok: ${files.length} files${deny.length ? `, ${deny.length} private literals` : ""}`);

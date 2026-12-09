@@ -1,0 +1,14 @@
+{
+  "name": "holdfast",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Watch and run a resin printer on your own network. Honest about the end of a print.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 packages/*/test/*.test.mjs",
+    "scrub": "node scripts/scrub-check.mjs --history",
+    "check": "npm run scrub && npm test"
+  }
+}
