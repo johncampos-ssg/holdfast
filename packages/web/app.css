@@ -312,6 +312,12 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;
 }
 .agents-h { font-size: 15px; font-weight: 600; margin-top: 32px; }
+#view-claude .steps { margin-top: 32px; border-top: 0; }
+.other-way { margin-top: 32px; max-width: 760px; }
+.other-way summary { cursor: pointer; color: var(--muted); font-size: 13.5px; font-weight: 500; padding: 6px 0; }
+.other-way summary:hover { color: var(--ink); }
+.notice .row-actions { display: flex; gap: 10px; margin-top: 12px; }
+.pair-code { font-variant-numeric: tabular-nums; letter-spacing: 0.08em; font-weight: 600; }
 .agents { list-style: none; padding: 0; margin-top: 8px; max-width: 760px; }
 .agents li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .agents small { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
@@ -345,3 +351,4 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
   .btn-hold.holding .hold-fill { transition: transform 1100ms linear !important; }
 }
+.pairbar { margin: 0 0 var(--gap); }

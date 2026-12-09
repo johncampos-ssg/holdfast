@@ -34,6 +34,7 @@
 </header>
 
 <main>
+  <div class="notice pairbar" id="pairbar" role="alert" hidden></div>
   <!-- ================= NOW ================= -->
   <section class="view" id="view-now" aria-labelledby="headline">
     <div class="stage">
@@ -200,23 +201,50 @@
       <li><span class="mark off" aria-hidden="true"></span><span><b>Can only ask</b> to start a print. Its request shows up here; nothing starts until you tick the checklist and hold Start.</span></li>
       <li><span class="mark off" aria-hidden="true"></span><span><b>Can't</b> approve, resume, stop, delete files or record whether a part held.</span></li>
     </ul>
-    <form class="setup-form" id="agent-form">
-      <label for="agent-label">Name this key</label>
-      <div class="setup-row">
-        <input id="agent-label" maxlength="40" autocomplete="off" placeholder="Claude on my Mac">
-        <button class="btn" type="submit">Make a key</button>
-      </div>
-    </form>
-    <div class="agent-key" id="agent-key" hidden>
-      <p class="found-text" id="agent-made" role="status"></p>
-      <p class="step-aside">Paste this into Terminal on the computer where you use Claude Code. It's shown once; make a new key if you lose it.</p>
-      <pre class="cmd" id="agent-cmd"></pre>
-      <button class="link-btn" type="button" id="agent-copy">Copy</button>
-    </div>
+    <ol class="steps">
+      <li>
+        <span class="step-n" aria-hidden="true">1</span>
+        <div>
+          <h2>Add Holdfast to Claude Code</h2>
+          <p>In Claude Code, type these two lines. This is done once per computer.</p>
+          <pre class="cmd" id="plugin-cmd"></pre>
+        </div>
+      </li>
+      <li>
+        <span class="step-n" aria-hidden="true">2</span>
+        <div>
+          <h2>Ask Claude to connect</h2>
+          <p>Say: <b id="say-connect"></b></p>
+        </div>
+      </li>
+      <li>
+        <span class="step-n" aria-hidden="true">3</span>
+        <div>
+          <h2>Allow it here</h2>
+          <p>Holdfast asks you to allow it, with a short code. Press <b>Allow</b> if the code matches the one Claude shows. No key or password to copy.</p>
+        </div>
+      </li>
+    </ol>
     <div id="agents-wrap" hidden>
-      <h2 class="agents-h">Keys</h2>
+      <h2 class="agents-h">Connected</h2>
       <ul class="agents" id="agents"></ul>
     </div>
+    <details class="other-way">
+      <summary>Without the plugin</summary>
+      <p class="step-aside">For other MCP apps, or Claude Code without the plugin: make a key and add Holdfast as an HTTP server. The key is shown once.</p>
+      <form class="setup-form" id="agent-form">
+        <label for="agent-label">Name this key</label>
+        <div class="setup-row">
+          <input id="agent-label" maxlength="40" autocomplete="off" placeholder="Claude on my Mac">
+          <button class="btn btn-quiet" type="submit">Make a key</button>
+        </div>
+      </form>
+      <div class="agent-key" id="agent-key" hidden>
+        <p class="found-text" id="agent-made" role="status"></p>
+        <pre class="cmd" id="agent-cmd"></pre>
+        <button class="link-btn" type="button" id="agent-copy">Copy</button>
+      </div>
+    </details>
   </section>
 
   <!-- ================= PRINTS ================= -->

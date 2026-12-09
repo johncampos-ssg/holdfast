@@ -34,9 +34,13 @@ const rpc = async (method, params, { auth = token, origin } = {}) => {
 };
 const call = async (name, args = {}) => (await rpc("tools/call", { name, arguments: args })).body.result;
 
-test("a person makes a key in the app; without it, /mcp is closed", async () => {
+test("a person makes a key in the app; without it, no tool runs", async () => {
   await until(async () => (await get("/api/v1/health")).connection === "online", 15000, "online");
-  assert.equal((await rpc("initialize", {}, { auth: null })).status, 401);
+  assert.equal((await rpc("tools/list", {}, { auth: null })).body.result.tools.length, 13, "listing needs no key");
+  const noKey = (await rpc("tools/call", { name: "set_light", arguments: { on: true } }, { auth: null })).body.result;
+  assert.equal(noKey.isError, true);
+  assert.equal(fake.printer.published.filter((x) => x.type === "light" && x.action === "control").length, 0, "nothing reached the printer");
+  assert.equal((await rpc("tools/list", {}, { auth: "hf_not-a-real-key-at-all-000000" })).status, 401, "a wrong key is told to reconnect");
   assert.equal((await fetch(`${base}/api/v1/agents`, { method: "POST", body: "{}" })).status, 403, "only the app can make keys");
   const made = await (await app("/api/v1/agents", { label: "Claude test" })).json();
   token = made.token; keyId = made.agent.id;

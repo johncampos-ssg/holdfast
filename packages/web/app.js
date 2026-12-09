@@ -32,7 +32,11 @@ function show(tab, push = true) {
   if (tab === "send") loadLibrary();
   if (tab === "prints") loadHistory();
   if (tab === "setup") openSetup();
-  if (tab === "claude") { $("#agent-key").hidden = true; loadAgents(); }
+  if (tab === "claude") {
+    $("#agent-key").hidden = true; loadAgents();
+    $("#plugin-cmd").textContent = `/plugin marketplace add ${S?.pluginSource || "<where you got Holdfast>"}\n/plugin install holdfast@holdfast`;
+    $("#say-connect").textContent = `“Connect to Holdfast at ${location.host}”`;
+  }
   if (tab === "now") { requestAnimationFrame(() => { scene?.resize(); drawCharts(); }); setCamera(view === "cam"); } else setCamera(false);
 }
 for (const a of $$(".tabs a")) a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.tab); });
@@ -113,6 +117,12 @@ function render() {
   $("#light").setAttribute("aria-pressed", String(S.printer.light === 1));
   $("#change-printer").textContent = S.setup?.configured ? "Change printer" : "Set up your printer";
   renderConnNote(running);
+  // Claude asking to connect: shown on every page, because the person is usually looking at Claude, not at Now.
+  const pb = $("#pairbar"), pr = S.pairing?.[0];
+  const pbHtml = pr ? `<b>${esc(pr.label)}</b> wants to connect to Holdfast. Code <span class="pair-code">${esc(pr.code)}</span>. Allow it only if Claude shows the same code.
+    <span class="row-actions"><button class="btn" type="button" data-pair="${esc(pr.id)}" data-allow="1">Allow</button><button class="btn btn-quiet" type="button" data-pair="${esc(pr.id)}">Deny</button></span>` : "";
+  if (pb.innerHTML !== pbHtml) pb.innerHTML = pbHtml;
+  pb.hidden = !pr;
 
   // did it stick / vat lock
   $("#verdict").hidden = phase !== "unchecked";
@@ -517,4 +527,8 @@ $("#agent-copy").addEventListener("click", async () => {
 $("#agents").addEventListener("click", async (e) => {
   const id = e.target.closest("[data-remove-agent]")?.dataset.removeAgent; if (!id) return;
   try { await api(`/agents/${id}/remove`, {}); loadAgents(); } catch (err) { flash(err.message); }
+});
+$("#pairbar").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-pair]"); if (!b) return;
+  try { await api(`/pair/${b.dataset.pair}/${b.dataset.allow ? "allow" : "deny"}`, {}); if (!$("#view-claude").hidden) loadAgents(); } catch (err) { flash(err.message); }
 });

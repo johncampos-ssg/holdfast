@@ -1,0 +1,14 @@
+{
+  "name": "holdfast",
+  "version": "0.1.0",
+  "description": "Watch and run your resin printer from Claude, through Holdfast on your home network. Claude can look, pause and ask to start; only you approve a start.",
+  "author": { "name": "Holdfast" },
+  "license": "Apache-2.0",
+  "keywords": ["3d-printing", "resin", "anycubic", "photon", "mcp"],
+  "mcpServers": {
+    "holdfast": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/holdfast-mcp.mjs"]
+    }
+  }
+}

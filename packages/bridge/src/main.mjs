@@ -75,6 +75,7 @@ if (config.demo) {
 
 const model = new Model(store);
 model.s.demo = config.demo;
+model.s.pluginSource = process.env.HOLDFAST_PLUGIN_SOURCE || null;   // where people get the Claude plugin (shown on Connect Claude)
 const savedPrinter = store.get("printer");
 model.s.setup = config.demo ? { configured: true, demo: true, model: "Anycubic Photon P1" } : { configured: !!ip, address: ip, model: savedPrinter?.model ?? null };
 const envMs = (k) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : undefined);   // test-only timing overrides
@@ -115,7 +116,7 @@ model.on("finished", async ({ printId, file }) => {
   try { photo = (await endPhoto(printId, { wait: config.demo ? 3000 : 45000 })).photo; } catch (e) { log("end photo failed:", e.message); }
   push.send({ title: "Did it stick?", body: `${file}: the printer says finished. That isn't the same thing. Look at the photo.`, tag: "finished", url: "/", urgent: true, ...(photo && { image: `/api/v1/prints/${printId}/photo.jpg` }) });
 });
-const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you", "agent-ask": "Claude is asking" };
+const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you", "agent-ask": "Claude is asking", pair: "Claude wants to connect" };
 model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KINDS[al.kind], body: al.text, tag: al.kind, url: "/" }); });
 
 // ---- setup: check an address, then use it ----

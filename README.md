@@ -46,20 +46,31 @@ LAN; use **Disconnect** at the bottom of the app when you need them.
 
 ## Connect Claude
 
-Claude works through the bridge's one connection, so the app and Claude run at the same time. Holdfast has an MCP
-server built in at `/mcp` (Streamable HTTP).
+Claude works through the bridge's one connection, so the app and Claude run at the same time and neither knocks the
+other off.
 
-1. In the app, open **Connect Claude** (bottom of the page), name a key and press **Make a key**.
-2. Paste the command it shows into Terminal where you use Claude Code:
-   `claude mcp add --transport http holdfast http://<bridge>:8765/mcp --header "Authorization: Bearer <key>"`
+**With the plugin (recommended).** In Claude Code:
 
-Claude can read the status, take a camera photo, check and add files, read past prints, switch the light and pause.
-It can only *ask* to start a print (`request_start`); the request appears in the app, and nothing starts until a
-person ticks the checklist and holds Start. Agent keys are refused on approval, verdicts, setup and key management.
-Keys are shown once and stored hashed; remove one in the app at any time.
+```
+/plugin marketplace add <owner>/holdfast
+/plugin install holdfast@holdfast
+```
 
-From another computer, Claude can add a file with
-`curl -H "Authorization: Bearer <key>" --data-binary @part.pp1 "http://<bridge>:8765/api/v1/files?name=part.pp1"`.
+Then say "Connect to Holdfast at <bridge address>". Claude shows a short code, the app shows the same code, and you
+press **Allow**. No key is typed or shown. The plugin brings:
+- the Holdfast tools, through a small connector that runs next to Claude (`plugin/server/holdfast-mcp.mjs`, Node 18+,
+  no dependencies), so files on Claude's own computer can be checked and added;
+- a skill that teaches Claude the print loop, how to read a file report, how to judge an end photo, and what to do
+  after a failure;
+- shortcuts: `check-print`, `start-print`, `print-finished`, `print-failed`.
+
+**Without the plugin**, any MCP client can use the bridge's built-in server at `/mcp` (Streamable HTTP): make a key
+in the app (Connect Claude, then "Without the plugin") and add it as a bearer header.
+
+What Claude can do: read the status, take a camera photo, check and add files, read past prints, switch the light
+and pause. It can only *ask* to start a print; the request appears in the app, and nothing starts until a person
+ticks the checklist and holds Start. Agent keys are refused on approval, verdicts, setup, pairing and key management.
+Keys are stored hashed; remove one in the app at any time and Claude is told to connect again.
 
 ## Status
 
@@ -72,6 +83,9 @@ first real-printer test is still to come. No real printer is contacted by any te
 |---|---|
 | `packages/protocol` | Handshake, MQTT client, allowlist, `.pp1` checks, redaction. `bin/direct.mjs` is the one-shot command-line tool. |
 | `packages/fake-printer` | A fake printer (HTTP, signed login, TLS MQTT, camera) for tests and demo mode. |
+| `packages/bridge` | The bridge: the one printer connection, the state, the API, camera, time-lapses, alerts and the MCP server. |
+| `packages/web` | The app (plain HTML, CSS and ES modules; three.js vendored). |
+| `plugin` | The Claude Code plugin: connector, skill and shortcuts. `.claude-plugin/marketplace.json` lists it. |
 | `scripts/scrub-check.mjs` | Fails if private addresses, keys, print files or private names would be committed. |
 
 ## Develop

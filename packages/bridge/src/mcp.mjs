@@ -27,8 +27,8 @@ export const TOOLS = [
   tool("get_status", "What the printer is doing now: state, file, layer, time left, resin temperature, peel, alerts, and any start request waiting for the owner.", {}, [], READ),
   tool("get_camera_image", "One live photo from inside the printer. light: auto turns the light on briefly if it is off and puts it back.", { light: { type: "string", enum: ["auto", "on", "off"], default: "auto" } }, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("list_files", "Files: in Holdfast's checked library (default), on the printer, or on its USB stick.", { where: { type: "string", enum: ["library", "printer", "usb"], default: "library" } }, [], READ),
-  tool("check_file", "Check a sliced .pp1 file on the bridge's computer without sending anything: whole zip, bottom layers, exposure, lift speed, layers, height, resin, time.", { path: { type: "string", description: "Absolute path on the computer running Holdfast" } }, ["path"], READ),
-  tool("add_file", "Check a .pp1 file on the bridge's computer and add it to Holdfast's library (never overwrites). It goes to the printer only after the owner approves a start. From another computer, POST the bytes to /api/v1/files?name=<name>.pp1 with your bearer token instead.", { path: { type: "string" }, name: { type: "string", description: "Plain name ending .pp1; defaults to the file's own name" } }, ["path"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+  tool("check_file", "Check a sliced .pp1 file without sending it anywhere: whole zip, bottom layers, exposure, lift speed, layers, height, resin, time. With the Holdfast plugin the path is on the computer Claude runs on.", { path: { type: "string", description: "Absolute path to the .pp1 file" } }, ["path"], READ),
+  tool("add_file", "Check a .pp1 file and add it to Holdfast's library (never overwrites). It goes to the printer only after the owner approves a start. With the Holdfast plugin the path is on the computer Claude runs on.", { path: { type: "string", description: "Absolute path to the .pp1 file" }, name: { type: "string", description: "Plain name ending .pp1; defaults to the file's own name" } }, ["path"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("list_prints", "Past prints, newest first, with how each ended and the owner's verdict.", { limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } }, [], READ),
   tool("get_print_report", "One print: settings, peel and temperature summary, how it ended, the owner's verdict, and the end photo.", { print_id: { type: "integer" } }, ["print_id"], READ),
   tool("pause_print", "Pause the running print now. Always allowed.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
@@ -38,6 +38,60 @@ export const TOOLS = [
   tool("request_resume", "Ask the owner to resume a paused print. Resuming is done by a person on the printer's screen.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("request_stop", "Ask the owner to stop the print. Stopping is done by a person on the printer's screen.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
 ];
+
+// Shortcuts people can run in Claude ("/holdfast:check-print" and so on). Each one is a plain instruction.
+export const PROMPTS = [
+  { name: "check-print", title: "Check on my print", description: "How the print is going, with a live photo.",
+    text: () => "Check on my 3D print with Holdfast. Call get_status, then get_camera_image (light auto). Tell me in two or three plain sentences how it's going: layer, time left, resin temperature in °F. If anything looks wrong (a problem, a peel spike, resin far below 77 °F, nothing on the plate in the photo), say so plainly and offer to pause." },
+  { name: "start-print", title: "Start a print", description: "Check a file, ask the owner, follow the start.", arguments: [{ name: "file", description: "A .pp1 path or a file already in Holdfast", required: false }],
+    text: ({ file }) => `I want to start a print${file ? ` of ${file}` : ""}. Using Holdfast: ${file && file.includes("/") ? "add_file that path" : "list_files and find the file (ask me which if it's unclear)"}. Tell me the report in plain words and flag weak bottom layers. If the printer is busy or the vat lock is on, explain what I need to do first. Then request_start and give me the link. Remind me the checklist covers a clean, tight plate, a clean vat with no cured bits, stirred resin past the minimum line, and the lid closed. Then follow it with get_request (wait_seconds 60) and tell me when the first layer is under way.` },
+  { name: "print-finished", title: "My print finished", description: "Look at the end photo together. Never assumes success.",
+    text: () => "My print says it finished. Using Holdfast: get_status, then get_print_report for the last print. Look at the end photo and describe what you see on the plate. Do not call it a success: ask me \"Did it stick?\" and wait for my answer in the Holdfast app. Only after I say it held, walk me through after-print steps one at a time: gloves on, remove the part with the plastic scraper, wash in alcohol, dry, then cure." },
+  { name: "print-failed", title: "My print failed", description: "Make it safe, find out why, fix the next one.",
+    text: () => "My print failed. Using Holdfast: get_status, get_camera_image (light on) and get_print_report for the last print. Help me one step at a time: make it safe first (pause if it's still running), then check the vat for a cured layer stuck to the film (free it from below with a plastic scraper only, never metal), filter the resin, and explain the likely cause from the bottom layers, the peel forces and the resin temperature. End with what to change before the next print." },
+];
+
+/** Pairing: a Claude asks to connect, the owner sees the same code in the app and presses Allow. */
+export class Pairings {
+  constructor(agents, model) { this.agents = agents; this.model = model; this.all = new Map(); }
+  sync() { this.prune(); this.model.s.pairing = [...this.all.values()].filter((p) => p.status === "pending").map(({ id, code, label, createdAt }) => ({ id, code, label, createdAt })); this.model.changed(); }
+  prune() {
+    for (const [id, p] of this.all) if (Date.now() - p.createdAt > 5 * 60000) {
+      if (p.status === "allowed" && p.agentId) this.agents.remove(p.agentId);   // allowed but never collected: no orphan key
+      this.all.delete(id);
+    }
+  }
+  start(label) {
+    this.prune();
+    if ([...this.all.values()].filter((p) => p.status === "pending").length >= 3) throw new Error("Too many connection requests waiting. Answer them in Holdfast first.");
+    const A = "ACDEFGHJKMNPQRTUVWXY34679", pick = () => Array.from(crypto.randomBytes(3), (b) => A[b % A.length]).join("");
+    const poll = crypto.randomBytes(24).toString("base64url");
+    const p = { id: crypto.randomUUID(), code: `${pick()}-${pick()}`, label: String(label || "Claude").replace(/[^\w .()'-]/g, "").slice(0, 40) || "Claude",
+      createdAt: Date.now(), status: "pending", pollHash: crypto.createHash("sha256").update(poll).digest("hex"), key: null };
+    this.all.set(p.id, p);
+    this.model.alert("pair", `${p.label} wants to connect to Holdfast. Code ${p.code}.`);
+    this.sync();
+    return { id: p.id, code: p.code, poll, expiresAt: p.createdAt + 5 * 60000 };
+  }
+  decide(id, allow) {
+    const p = this.all.get(id);
+    if (!p || p.status !== "pending") throw new Error("That request has expired. Ask Claude to connect again.");
+    p.status = allow ? "allowed" : "denied";
+    if (allow) { const made = this.agents.create(p.label); p.key = made.token; p.agentId = made.agent.id; }
+    this.sync();
+    return { status: p.status, label: p.label };
+  }
+  /** Claude's side asks how it went. The key is handed over once, only to the poller that started it. */
+  poll(id, poll) {
+    const p = this.all.get(id);
+    if (!p) return { status: "expired" };
+    const h = crypto.createHash("sha256").update(String(poll || "")).digest();
+    if (!crypto.timingSafeEqual(h, Buffer.from(p.pollHash, "hex"))) return { status: "expired" };
+    if (p.status === "allowed") { this.all.delete(id); this.sync(); return { status: "allowed", key: p.key }; }
+    if (p.status === "denied") { this.all.delete(id); this.sync(); }
+    return { status: p.status };
+  }
+}
 
 /** Agent tokens: random, shown once, stored as a SHA-256 hash. */
 export class Agents {
@@ -179,14 +233,21 @@ export function createMcp(ctx) {
     switch (msg.method) {
       case "initialize": {
         const asked = msg.params?.protocolVersion;
-        return reply({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1], capabilities: { tools: { listChanged: false } },
+        return reply({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1], capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
           serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.0" }, instructions: INSTRUCTIONS });
       }
       case "ping": return reply({});
       case "tools/list": return reply({ tools: TOOLS });
+      case "prompts/list": return reply({ prompts: PROMPTS.map(({ text: _, ...p }) => p) });
+      case "prompts/get": {
+        const p = PROMPTS.find((x) => x.name === msg.params?.name);
+        if (!p) return error(-32602, `Unknown prompt: ${msg.params?.name}`);
+        return reply({ description: p.description, messages: [{ role: "user", content: { type: "text", text: p.text(msg.params?.arguments || {}) } }] });
+      }
       case "tools/call": {
         const name = msg.params?.name, fn = handlers[name];
         if (!fn) return error(-32602, `Unknown tool: ${name}`);
+        if (!agent) return reply(refuse("Claude isn't connected to Holdfast yet. With the Holdfast plugin, call connect_holdfast; otherwise make a key in the app (Connect Claude)."));
         try { return reply(await fn(msg.params?.arguments || {}, { host, agent })); }
         catch (e) { return reply(refuse(e.message)); }
       }

@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sendFileWithRanges } from "./timelapse.mjs";
-import { Agents, createMcp } from "./mcp.mjs";
+import { Agents, Pairings, createMcp } from "./mcp.mjs";
+import { fileReport } from "./send.mjs";
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -26,7 +27,7 @@ export function isPrivateCaller(addr) {
 /** ctx: { model, link, camera, store, lib, requests, push, config, log, endPhoto } */
 export function createServer(ctx) {
   const { model, link, camera, store, lib, requests, config } = ctx;
-  const agents = new Agents(store), mcp = createMcp(ctx);
+  const agents = new Agents(store), pairings = new Pairings(agents, model), mcp = createMcp(ctx);
   const sse = new Set();
   const broadcast = (event, data) => { const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const r of sse) r.write(line); };
   model.on("change", (snap) => broadcast("state", { ...snap, peel: undefined, tempHistory: undefined }));
@@ -66,7 +67,7 @@ export function createServer(ctx) {
   }
 
   const routes = [];
-  const route = (method, pattern, fn, { write = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), fn, write });
+  const route = (method, pattern, fn, { write = false, agent = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), fn, write, agent });
 
   // ---- live state ----
   route("GET", "/api/v1/health", (req, res) => json(res, 200, { ok: true, connection: model.s.connection.state, phase: model.s.phase }));
@@ -198,11 +199,26 @@ export function createServer(ctx) {
   }, { write: true });
   route("POST", "/api/v1/agents/:id/remove", (req, res, p) => (agents.remove(p.id) ? json(res, 200, { ok: true }) : fail(res, 404, "No such key.")), { write: true });
 
+  // Pairing: Claude (the plugin) asks; the owner sees the same code in the app and allows it. No key is ever typed.
+  route("POST", "/api/v1/pair", async (req, res) => { try { json(res, 200, pairings.start((await jsonBody(req)).label)); } catch (e) { fail(res, 429, e.message); } });
+  route("GET", "/api/v1/pair/:id", (req, res, p) => json(res, 200, pairings.poll(p.id, new URL(req.url, "http://x").searchParams.get("poll"))));
+  for (const [act, allow] of [["allow", true], ["deny", false]]) route("POST", `/api/v1/pair/:id/${act}`, (req, res, p) => {
+    try { const r = pairings.decide(p.id, allow); store.event("agent", `${allow ? "Allowed" : "Refused"} ${r.label}`); json(res, 200, r); } catch (e) { fail(res, 409, e.message); }
+  }, { write: true });
+
+  // Check a file Claude sends from its own computer, without keeping it.
+  route("POST", "/api/v1/files/check", async (req, res) => {
+    const name = new URL(req.url, "http://x").searchParams.get("name") || "file.pp1";
+    try { json(res, 200, fileReport(await body(req, 600e6), name)); } catch (e) { fail(res, 400, e.message); }
+  }, { write: true, agent: true });
+
   async function handleMcp(req, res, sameOrigin) {
     if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }   // no server-sent stream
     if (req.headers.origin && !sameOrigin) return fail(res, 403, "Cross-site requests are refused.");
+    // Listing tools and prompts needs no key (nothing private in them); calling a tool does. A key that was removed
+    // gets 401, so Claude's side knows to connect again.
     const agent = agents.check(req.headers.authorization);
-    if (!agent) { res.setHeader("WWW-Authenticate", 'Bearer realm="holdfast"'); return fail(res, 401, "Holdfast needs an agent key. Make one in the app: Connect Claude (at the bottom of the page)."); }
+    if (!agent && req.headers.authorization) { res.setHeader("WWW-Authenticate", 'Bearer realm="holdfast"'); return fail(res, 401, "Holdfast no longer accepts this key. Connect Claude again."); }
     let msg;
     try { msg = JSON.parse(await body(req, 1e6)); } catch { return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
     const [code, out] = await mcp(msg, { host: req.headers.host, agent });
