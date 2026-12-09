@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Holdfast">
+<title>Holdfast</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/BigShouldersDisplay-ExtraLight.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body data-phase="idle" data-conn="starting">
+<header class="top">
+  <a class="wordmark" href="/" aria-label="Holdfast, home">Holdfast</a>
+  <div class="machine">
+    <span class="machine-name">Anycubic Photon P1</span>
+    <span class="conn" id="conn"><span class="conn-dot" aria-hidden="true"></span><span id="conn-text">Connecting</span></span>
+  </div>
+  <nav class="tabs" aria-label="Sections">
+    <a href="/" data-tab="now" aria-current="page">Now</a>
+    <a href="/send" data-tab="send">Send</a>
+    <a href="/prints" data-tab="prints">Prints</a>
+  </nav>
+  <button class="btn btn-pause" id="pause" type="button" disabled>Pause</button>
+</header>
+
+<main>
+  <!-- ================= NOW ================= -->
+  <section class="view" id="view-now" aria-labelledby="headline">
+    <div class="stage">
+      <div class="readout">
+        <h1 class="headline" id="headline">Connecting to the printer</h1>
+        <p class="file" id="file"></p>
+        <div class="big" id="big" aria-live="off"><span class="big-num" id="pct">0</span><span class="big-unit">%</span></div>
+        <p class="layerline" id="layerline">&nbsp;</p>
+        <p class="eta" id="eta">&nbsp;</p>
+        <div class="gauges" id="gauges">
+          <div class="gauge" data-g="layers"><span class="g-label">Layers</span><span class="g-value" id="g-layers">–</span><span class="g-bar"><i></i></span></div>
+          <div class="gauge" data-g="time"><span class="g-label">Time</span><span class="g-value" id="g-time">–</span><span class="g-bar"><i></i></span></div>
+          <div class="gauge" data-g="resin"><span class="g-label">Resin</span><span class="g-value" id="g-resin">–</span><span class="g-bar"><i></i></span></div>
+          <div class="gauge" data-g="peel"><span class="g-label">Peel</span><span class="g-value" id="g-peel">–</span><span class="g-bar"><i></i></span></div>
+        </div>
+        <div class="notice" id="notice" hidden></div>
+      </div>
+
+      <figure class="slab" id="slab">
+        <div class="slab-view" id="view3d"><canvas id="scene" aria-label="3D view of the printer and the part"></canvas></div>
+        <img class="slab-view slab-cam" id="cam" alt="Live camera inside the printer" hidden>
+        <img class="slab-view slab-photo" id="endphoto" alt="End photo: the raised build plate" hidden>
+        <div class="slab-empty" id="cam-empty" hidden></div>
+        <div class="slab-controls">
+          <div class="seg" role="tablist" aria-label="View">
+            <button role="tab" aria-selected="true" data-view="3d" type="button">3D</button>
+            <button role="tab" aria-selected="false" data-view="cam" type="button">Camera</button>
+            <button role="tab" aria-selected="false" data-view="photo" type="button" hidden>End photo</button>
+          </div>
+          <button class="chip" id="light" type="button" aria-pressed="false" disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5a5 5 0 0 0-3 9v2h6v-2a5 5 0 0 0-3-9Zm-2 13h4v1.5H8z"/></svg><span>Light</span>
+          </button>
+        </div>
+        <figcaption class="slab-caption" id="slab-caption"></figcaption>
+      </figure>
+    </div>
+
+    <section class="verdict" id="verdict" hidden aria-labelledby="verdict-h">
+      <h2 id="verdict-h">Did it stick?</h2>
+      <p>The printer says it finished. That isn't the same thing. Look at the end photo, then answer.</p>
+      <div class="verdict-actions">
+        <button class="btn btn-held" data-verdict="held" type="button">It held</button>
+        <button class="btn btn-dropped" data-verdict="dropped" type="button">Nothing on the plate</button>
+        <button class="btn btn-quiet" data-verdict="unsure" type="button">Can't tell</button>
+        <button class="btn btn-quiet" id="retake" type="button">Retake photo</button>
+      </div>
+    </section>
+
+    <section class="vatlock" id="vatlock" hidden aria-labelledby="vat-h">
+      <h2 id="vat-h">Check the vat before the next print</h2>
+      <p id="vat-reason"></p>
+      <ol class="steps">
+        <li>Take the vat out.</li>
+        <li>Feel the film from below with a gloved finger. Free any cured bits with a plastic scraper only.</li>
+        <li>Filter the resin back through a paint strainer.</li>
+      </ol>
+      <label class="tick"><input type="checkbox" id="vat-ok"> I took the vat out, checked it and filtered the resin</label>
+      <button class="btn" id="vat-done" type="button" disabled>Vat checked</button>
+    </section>
+
+    <div class="panels">
+      <section class="panel" aria-labelledby="h-settings">
+        <h2 id="h-settings">Print settings</h2>
+        <table class="recipe" id="recipe" hidden></table>
+        <dl class="facts" id="settings"></dl>
+        <div class="opts-head"><h3>Printer options</h3><p class="opts-sum" id="options-sum"></p></div>
+        <ul class="switches" id="options"></ul>
+      </section>
+      <section class="panel" aria-labelledby="h-temp">
+        <h2 id="h-temp">Resin temperature</h2>
+        <p class="panel-big"><span id="temp-now">–</span><span class="panel-unit">°F</span></p>
+        <p class="panel-note" id="temp-note">&nbsp;</p>
+        <div class="chart" id="chart-temp"><canvas></canvas><div class="tip" hidden></div></div>
+      </section>
+      <section class="panel" aria-labelledby="h-peel">
+        <h2 id="h-peel">Peel force</h2>
+        <p class="panel-note">Raw sensor reading per layer (no known unit). Dots are layers; the line is the 9-layer median.</p>
+        <div class="chart chart-tall" id="chart-peel"><canvas></canvas><div class="tip" hidden></div></div>
+      </section>
+      <section class="panel" aria-labelledby="h-printer">
+        <h2 id="h-printer">Printer</h2>
+        <dl class="facts" id="stats"></dl>
+      </section>
+    </div>
+
+    <section class="connection" aria-labelledby="h-conn">
+      <h2 id="h-conn">Connection</h2>
+      <p id="conn-detail">Holdfast keeps the one connection the printer allows. Let go of it for a while to use the maker's app or desktop software.</p>
+      <div class="row">
+        <button class="btn btn-quiet" data-release="15" type="button">Let go for 15 min</button>
+        <button class="btn btn-quiet" data-release="60" type="button">Let go for 1 hour</button>
+        <button class="btn btn-quiet" id="reconnect" type="button" hidden>Connect again now</button>
+      </div>
+    </section>
+  </section>
+
+  <!-- ================= SEND ================= -->
+  <section class="view" id="view-send" hidden aria-labelledby="send-h">
+    <div class="send-head">
+      <h1 id="send-h" class="title">Send a print</h1>
+      <p>Add a sliced <b>.pp1</b> file. Holdfast checks it, keeps a copy, and shows you the part in 3D. Nothing starts until you approve it here.</p>
+    </div>
+    <label class="drop" id="drop">
+      <input type="file" id="file-input" accept=".pp1" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12-4.5 4.5M12 3l4.5 4.5M4 15v4.5h16V15"/></svg>
+      <span class="drop-main">Choose a .pp1 file</span>
+      <span class="drop-sub">or drop it here</span>
+      <span class="drop-progress" id="drop-progress" hidden><i></i></span>
+    </label>
+    <p class="form-error" id="send-error" role="alert" hidden></p>
+    <ul class="library" id="library"></ul>
+    <p class="empty" id="library-empty" hidden>No files yet. Choose a .pp1 above to see its report and its 3D model.</p>
+  </section>
+
+  <!-- ================= PRINTS ================= -->
+  <section class="view" id="view-prints" hidden aria-labelledby="prints-h">
+    <h1 id="prints-h" class="title">Prints</h1>
+    <ul class="history" id="history"></ul>
+    <p class="empty" id="history-empty" hidden>No prints yet. Every print Holdfast watches lands here, with its end photo and your answer.</p>
+  </section>
+</main>
+
+<dialog class="approve" id="approve" aria-labelledby="approve-h">
+  <form method="dialog" class="approve-inner" id="approve-form">
+    <h2 id="approve-h">Start <span id="ap-file"></span>?</h2>
+    <div class="ap-top">
+      <img id="ap-preview" alt="The file's own preview picture">
+      <dl class="facts" id="ap-report"></dl>
+    </div>
+    <ul class="warnings" id="ap-warnings"></ul>
+    <fieldset class="preset">
+      <legend>Print options</legend>
+      <label><input type="radio" name="preset" value="safe" checked> Safe profile <small>Intelligent Release and light-off compensation off, failure detection and heater on, Z bottom compensation off</small></label>
+      <label><input type="radio" name="preset" value="smart"> Smart features on <small>For the maker's own resin with their settings</small></label>
+    </fieldset>
+    <fieldset class="checklist" id="ap-checklist"><legend>Before you start</legend></fieldset>
+    <label class="typed" id="ap-typed-wrap" hidden>Type the file name to start it anyway<input id="ap-typed" autocomplete="off" spellcheck="false"></label>
+    <p class="form-error" id="ap-error" role="alert" hidden></p>
+    <div class="ap-actions">
+      <button class="btn btn-quiet" value="cancel" id="ap-cancel" type="submit">Not now</button>
+      <button class="btn btn-hold" id="ap-start" type="button" disabled><span class="hold-fill" aria-hidden="true"></span><span class="hold-label">Hold to start</span></button>
+    </div>
+  </form>
+</dialog>
+
+<footer class="foot">
+  <p>Holdfast is free and open source. Not affiliated with or endorsed by Anycubic.</p>
+</footer>
+</body>
+</html>

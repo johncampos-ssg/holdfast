@@ -38,3 +38,49 @@ export function weakPp1({ layers = 40 } = {}) {
   const paras = Array.from({ length: layers }, (_, i) => ({ exposure_time: i === 0 ? 20 : 1.8, layer_index: i, zup_height: 9, zup_speed: 6 }));
   return makeZip({ "layers_controller.conf": JSON.stringify({ count: layers, paras }) });
 }
+
+/**
+ * A demo print with real layer pictures, so demo mode can show a part growing in 3D: a hollow, twisting,
+ * rounded-square tube on a round raft. The machine description uses the P1's published screen facts.
+ */
+export function demoPp1({ layers = 300, layerMm = 0.05 } = {}) {
+  const mach = { res_x: 13312, res_y: 5120, xy_pixel: 16.8, xy_pixel_y: 24.8, print_xsize: 223.64, print_ysize: 125.98, print_zsize: 230 };
+  const pxX = mach.xy_pixel / 1000, pxY = mach.xy_pixel_y / 1000, cx = mach.res_x / 2, cy = mach.res_y / 2;
+  const h = 13, r = 4, wall = 2.6, raftR = 21, step = 0.15;
+  const inside = (u, v, z) => {
+    if (z < 6) return u * u + v * v <= raftR * raftR;
+    const t = ((z * layerMm) / (layers * layerMm)) * (Math.PI / 2), c = Math.cos(t), s = Math.sin(t);
+    const a = Math.abs(u * c + v * s), b = Math.abs(-u * s + v * c);
+    const qx = a - h + r, qy = b - h + r;
+    const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+    return d <= 0 && d > -wall;
+  };
+  const files = {};
+  const paras = [];
+  for (let z = 0; z < layers; z++) {
+    paras.push({ layer_index: z, layer_minheight: +(z * layerMm).toFixed(3), layer_thickness: layerMm, exposure_time: z < 6 ? 30 : 2.5, zup_height: 6, zup_speed: z < 6 ? 0.67 : 3 });
+    const out = [];
+    const emit = (lit, n) => { while (n > 0) { const k = Math.min(n, 4095); out.push(((lit ? 0xf : 0) << 4) | (k >> 8), k & 0xff); n -= k; } };
+    let pos = 0;   // pixels already encoded
+    const rowSpan = Math.ceil((raftR + 1) / pxY);
+    for (let row = Math.floor(cy - rowSpan); row <= Math.ceil(cy + rowSpan); row++) {
+      const v = (row - cy) * pxY;
+      let on = false, start = 0;
+      for (let u = -raftR - 1; u <= raftR + 1; u += step) {
+        const hit = inside(u, v, z);
+        const col = Math.round(cx + u / pxX);
+        if (hit && !on) { on = true; start = col; }
+        else if (!hit && on) { on = false; const p0 = row * mach.res_x + start; emit(false, p0 - pos); emit(true, col - start); pos = p0 + (col - start); }
+      }
+    }
+    emit(false, mach.res_x * mach.res_y - pos);
+    files[`layer_images/layer_${z}.pw0Img`] = Buffer.from(out);
+  }
+  return makeZip({
+    "anycubic_photon_resins.pwsp": JSON.stringify({ version: "3", machine_type: { name: "Anycubic Photon P1", key_suffix: "pp1", key_image_format: "pw0Img", ...mach } }),
+    "layers_controller.conf": JSON.stringify({ count: layers, paras }),
+    "print_info.json": JSON.stringify({ model_layers_count: layers, print_time: layers * 9, volume: 6.4 }),
+    "preview_images/preview_2.png": flatPng(80, 60, [91, 61, 245]),
+    ...files,
+  });
+}

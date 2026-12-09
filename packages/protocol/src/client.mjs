@@ -33,7 +33,7 @@ export async function getInfo(ip, httpPort = HTTP_PORT) {
 
 /** Full handshake: /info -> signed /ctrl -> AES-decrypted MQTT credentials. The token changes every time. */
 export async function handshake(ip, { httpPort = HTTP_PORT, did = DID } = {}) {
-  addSecret(ip);
+  if (!/^(127\.|::1$|localhost$)/.test(ip)) addSecret(ip);
   const info = await getInfo(ip, httpPort);
   if (!info.token) throw new Error("/info gave no token (is LAN mode on?)");
   const ts = String(Date.now()), nonce = crypto.randomBytes(8).toString("hex").slice(0, 15);

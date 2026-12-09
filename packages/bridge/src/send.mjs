@@ -1,0 +1,190 @@
+// Sending prints: a local library of .pp1 files (each with a file report and a 3D model), upload to the printer
+// (never overwrite, never retry), and start requests that only a person can approve.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import zlib from "node:zlib";
+import {
+  SAFE_NAME, checkPp1Bytes, bottomCheck, previewPng, buildModel, machineOf, layerSettings, readEntry, uploadFile, startPrint, listFiles,
+} from "../../protocol/src/index.mjs";
+
+const REQUEST_TTL = 10 * 60000;
+
+/** What a person needs to know about a file before printing it. */
+export function fileReport(buf, name) {
+  const { size, md5 } = checkPp1Bytes(buf);
+  const paras = layerSettings(buf) || [];
+  let info = null; try { info = JSON.parse(readEntry(buf, "print_info.json")?.toString("utf8") ?? "null"); } catch {}
+  let bottom = 0; while (bottom < paras.length && Number(paras[bottom].exposure_time) >= 10) bottom++;
+  const normal = paras[bottom] || paras[paras.length - 1] || {};
+  const why = bottomCheck(buf);
+  const mach = machineOf(buf);
+  const layerMm = Number(paras[1]?.layer_minheight ?? paras[0]?.layer_thickness) || null;
+  return {
+    name, size, md5,
+    layers: paras.length || info?.model_layers_count || null,
+    layerMm,
+    heightMm: layerMm && paras.length ? +(layerMm * paras.length).toFixed(2) : null,
+    bottomLayers: bottom,
+    bottomExposureS: paras[0] ? Number(paras[0].exposure_time) : null,
+    exposureS: normal.exposure_time != null ? Number(normal.exposure_time) : null,
+    bottomLiftMmS: paras[0]?.zup_speed != null ? Number(paras[0].zup_speed) : null,
+    liftMmS: normal.zup_speed != null ? Number(normal.zup_speed) : null,
+    liftMm: normal.zup_height != null ? Number(normal.zup_height) : null,
+    resinMl: info?.volume ?? null,
+    estimateMin: info?.print_time ? Math.round(info.print_time / 60) : null,
+    machine: mach?.name ?? null,
+    bottomOk: why.length === 0,
+    bottomWhy: why,
+    hasPreview: !!previewPng(buf),
+  };
+}
+
+/** The 3D model as a small binary: 4-byte header length + JSON header + Uint16 voxel triples. */
+export function modelBinary(model) {
+  const head = Buffer.from(JSON.stringify({ ...model, voxels: undefined, count: model.voxels.length / 3 }));
+  const len = Buffer.alloc(4); len.writeUInt32LE(head.length);
+  const pad = Buffer.alloc((4 - ((4 + head.length) % 4)) % 4, 32);   // keep the voxel data 2-byte aligned
+  len.writeUInt32LE(head.length + pad.length);
+  return zlib.gzipSync(Buffer.concat([len, head, pad, Buffer.from(model.voxels.buffer, model.voxels.byteOffset, model.voxels.byteLength)]));
+}
+
+export class Library {
+  constructor(dir, store, model) {
+    this.dir = dir; this.store = store; this.model = model;
+    fs.mkdirSync(path.join(dir, "files"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "models"), { recursive: true });
+  }
+  filePath(name) { return path.join(this.dir, "files", name); }
+  modelPath(md5) { return path.join(this.dir, "models", `${md5}.bin.gz`); }
+
+  /** Save an uploaded file (bytes) under a plain name. Never overwrites an existing file. */
+  add(name, buf) {
+    if (!SAFE_NAME.test(name)) throw new Error("Use a plain name: letters, digits, - and _, up to 45 characters, ending .pp1.");
+    const report = fileReport(buf, name);
+    const p = this.filePath(name);
+    if (fs.existsSync(p)) {
+      const same = crypto.createHash("md5").update(fs.readFileSync(p)).digest("hex") === report.md5;
+      if (!same) throw new Error(`A different file called "${name}" is already in the library. Rename yours.`);
+    } else fs.writeFileSync(p, buf, { flag: "wx" });
+    this.ensureModel(name, buf, report.md5);
+    const prev = this.store.upload(name);
+    if (!prev) this.store.saveUpload({ name, size: report.size, md5: report.md5, at: Date.now(), good: false, report, localPath: p });
+    return { ...report, onPrinter: !!prev?.good };
+  }
+  ensureModel(name, buf, md5) {
+    const mp = this.modelPath(md5);
+    if (fs.existsSync(mp)) return mp;
+    try {
+      const m = buildModel(buf ?? fs.readFileSync(this.filePath(name)));
+      if (m) fs.writeFileSync(mp, modelBinary(m));
+      return m ? mp : null;
+    } catch { return null; }
+  }
+  list() {
+    return this.store.uploads().map((u) => ({ name: u.name, size: u.size, md5: u.md5, at: u.at, onPrinter: !!u.good, report: JSON.parse(u.report || "null"), local: !!u.local_path && fs.existsSync(u.local_path) }));
+  }
+  get(name) { const u = this.store.upload(name); return u && { ...u, report: JSON.parse(u.report || "null") }; }
+  preview(name) { try { return previewPng(fs.readFileSync(this.filePath(name))); } catch { return null; } }
+  /** The 3D model for a file name (library file, or the running job's file if we have it). */
+  modelFor(name) {
+    const u = this.store.upload(name);
+    if (!u) return null;
+    const mp = this.ensureModel(name, null, u.md5);
+    return mp && fs.existsSync(mp) ? fs.readFileSync(mp) : null;
+  }
+}
+
+/** Upload one library file to the printer. Saves the receipt whatever happens. */
+export async function sendToPrinter(link, store, lib, name, { onProgress } = {}) {
+  const u = store.upload(name);
+  if (!u?.local_path || !fs.existsSync(u.local_path)) throw new Error(`"${name}" is not in the library.`);
+  if (u.good) throw new Error(`"${name}" is already on the printer.`);
+  return link.run(async (s) => {
+    const rc = await uploadFile(s, { file: u.local_path, name, onProgress });
+    store.saveUpload({ name, size: rc.size, md5: rc.md5, at: Date.now(), good: rc.good, report: JSON.parse(u.report || "null"), localPath: u.local_path });
+    store.event("upload", `${name}: ${rc.good ? "on the printer" : `NOT confirmed${rc.error ? ` (${rc.error})` : ""}`}`);
+    if (!rc.good) throw new Error(rc.error ? `Upload failed: ${rc.error}. Don't print this file. Send it again under a new name.` : "Upload not confirmed. Don't print this file. Send it again under a new name.");
+    return rc;
+  });
+}
+
+/** The pre-print checklist a person ticks on the approval screen. The step itself can't be removed. */
+export const CHECKLIST = [
+  "The build plate is clean and tight",
+  "The vat is clean, locked in, and the film has no cured bits",
+  "The resin is stirred and filled past the minimum line",
+  "The lid is closed",
+];
+
+/** Start requests: anyone can ask; only a person approves. */
+export class Requests {
+  constructor(store, model, link, lib, { log, watchMs } = {}) { this.store = store; this.model = model; this.link = link; this.lib = lib; this.log = log; this.watchMs = watchMs; this.live = new Map(); }
+
+  create({ file, usb = false, preset = "safe", by = "person" }) {
+    if (!["safe", "smart"].includes(preset)) throw new Error("preset must be safe or smart");
+    const u = usb ? null : this.lib.get(file);
+    if (!usb && !u) throw new Error(`"${file}" is not in the library.`);
+    const report = u?.report ?? null;
+    const warnings = [];
+    if (usb) warnings.push("A file on the USB stick can't be checked from here. Use only files sliced with a safe profile.");
+    if (report && !report.bottomOk) warnings.push(`Weak bottom layers: ${report.bottomWhy.join("; ")}. The part may cure onto the vat film instead of the plate.`);
+    if (!usb && !u.good) warnings.push("This file isn't on the printer yet. It will be sent first.");
+    const r = { id: crypto.randomUUID(), kind: "start", file, createdAt: Date.now(), status: "pending",
+      detail: { usb, preset, by, report, warnings, checklist: CHECKLIST, md5: u?.md5 ?? null, needsTypedName: !!(report && !report.bottomOk) } };
+    this.store.saveRequest(r);
+    this.live.set(r.id, r);
+    this.model.alert("request", `Waiting for you: start ${file}?`, { requestId: r.id });
+    return r;
+  }
+  get(id) { return this.live.get(id) ?? this.store.request(id); }
+
+  /**
+   * A person approves. Checks again, right now: not expired, used once, every box ticked, vat lock off, same file,
+   * printer free. Then sends the file if needed and starts it, exactly once.
+   */
+  async approve(id, { ticked = [], typedName = "" } = {}) {
+    const r = this.get(id);
+    if (!r) throw new Error("No such request.");
+    if (r.status !== "pending") throw new Error(`This request is already ${r.status}.`);
+    if (Date.now() - r.createdAt > REQUEST_TTL) { r.status = "expired"; this.store.saveRequest(r); throw new Error("This request expired. Ask again."); }
+    if (ticked.length !== CHECKLIST.length || !CHECKLIST.every((c, i) => ticked[i] === true)) throw new Error("Tick every line of the checklist first.");
+    if (r.detail.needsTypedName && typedName.trim() !== r.file) throw new Error(`This file has weak bottom layers. Type its name (${r.file}) to start it anyway.`);
+    if (this.model.s.vatLock.on) throw new Error(`Vat lock: ${this.model.s.vatLock.reason}`);
+    if (["starting", "printing", "paused"].includes(this.model.s.phase)) throw new Error("A print is already running.");
+    const u = r.detail.usb ? null : this.lib.get(r.file);
+    if (!r.detail.usb) {
+      if (!u?.local_path || !fs.existsSync(u.local_path)) throw new Error("The library copy is gone.");
+      const now = crypto.createHash("md5").update(fs.readFileSync(u.local_path)).digest("hex");
+      if (now !== r.detail.md5 || u.md5 !== r.detail.md5) throw new Error("The file changed since the request. Ask again.");
+    }
+    r.status = "approved"; r.decidedAt = Date.now(); this.store.saveRequest(r);
+    this.model.alert("approved", `Start approved: ${r.file}`);
+    this.run(r).catch(() => {});
+    return r;
+  }
+  deny(id) {
+    const r = this.get(id);
+    if (!r || r.status !== "pending") throw new Error("Nothing to deny.");
+    r.status = "denied"; r.decidedAt = Date.now(); this.store.saveRequest(r);
+    return r;
+  }
+
+  async run(r) {
+    const setStep = (step, extra = {}) => { r.detail = { ...r.detail, step, ...extra }; this.store.saveRequest(r); this.model.changed(); };
+    try {
+      if (!r.detail.usb && !this.lib.get(r.file).good) {
+        setStep("sending", { sent: 0 });
+        await sendToPrinter(this.link, this.store, this.lib, r.file, { onProgress: (sent, size) => { r.detail.sent = sent; r.detail.size = size; } });
+      }
+      setStep("starting");
+      const receipt = r.detail.usb ? null : { good: true, size: this.lib.get(r.file).size };
+      const out = await this.link.run((s) => startPrint(s, { name: r.file, usb: r.detail.usb, smart: r.detail.preset === "smart", receipt, watchMs: this.watchMs, say: (t) => this.log?.(t) }));
+      r.status = "started"; setStep("printing", { settingsOff: out.settingsOff });
+      if (out.settingsOff.length) this.model.alert("problem", `The printer kept its own setting for: ${out.settingsOff.join(", ")}. Pause if you don't want this print.`);
+    } catch (e) {
+      r.status = "failed"; setStep("failed", { error: e.message });
+      this.model.alert("problem", e.message);
+    }
+  }
+}

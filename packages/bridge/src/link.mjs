@@ -1,0 +1,132 @@
+// The one long-lived connection to the printer, with patient reconnect rules and a command queue.
+// Only this file opens a printer session. Everything else asks it.
+import { EventEmitter } from "node:events";
+import { openSession, queryAll, sleep, takeLock, redact } from "../../protocol/src/index.mjs";
+
+const MIN_BACKOFF = 5000, MAX_BACKOFF = 5 * 60000;
+const KICK_WAIT = 60000, KICK_LIMIT = 3, KICK_WINDOW = 2 * 60000;
+const REFRESH_MS = 30000;   // temperatures and readings the printer doesn't push by itself
+
+export class PrinterLink extends EventEmitter {
+  /** opts: { ip, httpPort, lockFile, log, refreshMs, kickWait, minBackoff } */
+  constructor(opts) {
+    super();
+    this.o = { refreshMs: REFRESH_MS, kickWait: KICK_WAIT, minBackoff: MIN_BACKOFF, ...opts };
+    this.s = null;
+    this.status = { state: "starting", since: Date.now(), detail: "" };
+    this.kicks = [];
+    this.queue = Promise.resolve();
+    this.cameraWanted = false;
+    this.stopped = false;
+    this.wake = null;       // resolves the current wait early (release ended, person said "try again")
+  }
+  log(...a) { this.o.log?.(redact(a.join(" "))); }
+  setStatus(state, detail = "", extra = {}) {
+    this.status = { state, since: Date.now(), detail, ...extra };
+    this.emit("status", this.status);
+  }
+  get online() { return this.status.state === "online" && !!this.s && !this.s.m.err; }
+
+  async start() {
+    this.freeLock = takeLock(this.o.lockFile, "Another Holdfast bridge or command");
+    this.loop().catch((e) => this.log("link loop crashed:", e.message));
+  }
+  async stop() {
+    this.stopped = true; this.wake?.();
+    try { this.s?.close(); } catch {}
+    this.freeLock?.();
+  }
+  wait(ms) { return new Promise((r) => { const t = setTimeout(r, ms); this.wake = () => { clearTimeout(t); r(); }; }); }
+
+  async loop() {
+    let backoff = this.o.minBackoff;
+    while (!this.stopped) {
+      if (this.release && Date.now() < this.release.until) {
+        this.setStatus("released", "Let go so another app can use the printer", { until: this.release.until });
+        await this.wait(this.release.until - Date.now());
+        if (this.stopped) break;
+        this.release = null;
+        try { this.freeLock = takeLock(this.o.lockFile, "Another Holdfast bridge or command"); }
+        catch (e) { this.setStatus("offline", e.message); await this.wait(15000); continue; }
+      }
+      if (this.held) { this.setStatus("held", this.held); await this.wait(24 * 3600e3); continue; }
+      this.setStatus("connecting");
+      let openedAt = 0;
+      try {
+        this.s = await openSession(this.o.ip, { httpPort: this.o.httpPort });
+        openedAt = Date.now();
+        backoff = this.o.minBackoff;
+        this.setStatus("online");
+        this.s.m.listeners.add((topic, msg) => this.emit("message", msg, topic));
+        queryAll(this.s);
+        if (this.cameraWanted) this.s.send("video", "video", "startCapture");
+        const refresh = setInterval(() => { if (this.online) this.refresh(); }, this.o.refreshMs);
+        await new Promise((r) => { if (this.s.m.err) return r(); this.s.m.closeListeners.add(r); });
+        clearInterval(refresh);
+      } catch (e) {
+        this.log("printer connection failed:", e.message);
+      }
+      const err = this.s?.m.err;
+      this.s = null;
+      if (this.stopped) break;
+      if (this.release) continue;
+      // Kicked: we were connected and the printer closed us (another app took the connection). Don't fight.
+      if (openedAt && Date.now() - openedAt > 1000) {
+        const now = Date.now();
+        this.kicks = this.kicks.filter((t) => now - t < KICK_WINDOW).concat(now);
+        this.emit("dropped", err?.message ?? "connection closed");
+        if (this.kicks.length >= KICK_LIMIT) {
+          this.held = "The printer dropped us 3 times in 2 minutes. Another app may be using it. Waiting for you.";
+          continue;
+        }
+        this.setStatus("kicked", "Another app may have the printer. Trying again in a minute.");
+        await this.wait(this.o.kickWait);
+        continue;
+      }
+      this.setStatus("offline", "Can't reach the printer", { retryIn: backoff });
+      await this.wait(backoff);
+      backoff = Math.min(backoff * 2, MAX_BACKOFF);
+    }
+  }
+
+  /** A person says "try again now" (after held / offline). */
+  retryNow() { this.held = null; this.kicks = []; this.wake?.(); }
+  /** Let go of the printer for `minutes` so the maker's app can connect; come back by itself. */
+  releaseFor(minutes) {
+    this.release = { until: Date.now() + minutes * 60000 };
+    this.freeLock?.(); this.freeLock = null;
+    try { this.s?.close(); } catch {}
+    this.wake?.();
+  }
+  endRelease() { if (this.release) { this.release.until = 0; this.wake?.(); } }
+
+  refresh() {
+    try {
+      const { send } = this.s;
+      send("status", "status", "query"); send("print", "print", "query"); send("light", "light", "query");
+      for (const k of ["resin_temp", "resin_target_temp", "signal_strength", "connect"]) send("properties", "properties", "read", [k]);
+    } catch {}
+  }
+  refreshAll() { if (this.online) queryAll(this.s); }
+
+  /**
+   * Run one command against the live session, one at a time. `urgent` (pause) jumps ahead of waiting commands.
+   * Throws "printer offline" if there is no session.
+   */
+  run(fn, { urgent = false } = {}) {
+    const exec = async () => { if (!this.online) throw new Error("The printer is offline right now."); return fn(this.s); };
+    if (urgent) return exec();
+    const p = this.queue.then(exec, exec);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+
+  setCameraWanted(on) {
+    this.cameraWanted = on;
+    if (!this.online) return Promise.resolve(null);
+    if (!on) { try { this.s.send("video", "video", "stopCapture"); } catch {} return Promise.resolve(null); }
+    const s = this.s, t0 = s.m.count;
+    s.send("video", "video", "startCapture");
+    return s.m.waitFor((x) => x.type === "video" && x.action === "startCapture", 6000, t0).catch(() => sleep(500));
+  }
+}

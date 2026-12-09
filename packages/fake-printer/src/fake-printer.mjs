@@ -35,7 +35,8 @@ const freshState = () => ({
   listFails: false, posts: 0,
   published: [],                    // every message a client sent: {sub, type, action, data}
   onStart: null,                    // (data) => [[delayMs, sub, msg], ...]  (scripted start, for tests)
-  light: 0, resinTemp: 30.2, resinTarget: 0, signal: 49, freeSpace: 7.8e9, totalSpace: 8.4e9,
+  autoStart: null,                  // demo mode: { total, layerMs, timeScale } to run a whole print on start
+  light: 0, resinTemp: 33.1, resinTarget: 0, signal: 49, freeSpace: 7.8e9, totalSpace: 8.4e9,
   film: { times: 3, layers: 1131 },
   job: null,                        // the running print (demo mode), see runPrint()
   capture: false,                   // a client holds startCapture
@@ -158,7 +159,12 @@ export async function startFakePrinter({ host = "127.0.0.1", httpPort = 0, mqttP
       return report(sub, { ...base, state: "done", code: 200, data: { list_mode: 0, records } });
     }
     if (k === "print/start") {
-      for (const [ms, s2, m2] of printer.onStart ? printer.onStart(msg.data) : []) setTimeout(() => report(s2, { msgid: msg.msgid, timestamp: Date.now(), ...m2 }), ms);
+      if (printer.onStart) { for (const [ms, s2, m2] of printer.onStart(msg.data)) setTimeout(() => report(s2, { msgid: msg.msgid, timestamp: Date.now(), ...m2 }), ms); }
+      else if (printer.autoStart && printer.state === "free") {
+        // Demo mode: behave like a real start (copying, then printing), echoing the options we were sent.
+        report("print", { type: "print", action: "start", state: "copying", msgid: msg.msgid, timestamp: Date.now(), data: { taskid: "-1", progress: 50 } });
+        setTimeout(() => runPrint({ ...printer.autoStart, filename: msg.data.filename, taskSettings: msg.data.task_settings }), 1500);
+      }
       return;
     }
     if (k === "print/stop") { if (printer.job) { printer.job.state = "stoped"; finishJob("stopped"); } return report(sub, { ...base, state: "stoped", code: 601, data: { taskid: "0" } }); }
@@ -179,19 +185,21 @@ export async function startFakePrinter({ host = "127.0.0.1", httpPort = 0, mqttP
    * Run a whole print: one print/update report per layer, a peel reading each layer, then "finished".
    * layerMs is real time per layer; timeScale makes the reported minutes look like a real print.
    */
-  function runPrint({ filename = "demo-part.pp1", total = 120, layerMs = 1000, timeScale = 8, detachAt = 0 } = {}) {
+  function runPrint({ filename = "demo-part.pp1", total = 120, layerMs = 1000, timeScale = 8, detachAt = 0, taskSettings = null } = {}) {
     stopJob();
     const j = printer.job = { filename, total, layer: 0, layerMs, timeScale, startedAt: Date.now(), state: "printing", peel: 0,
-      taskSettings: Object.fromEntries(OPTS.filter((o) => o.editable).map((o) => [o.name, o.status])) };
+      taskSettings: taskSettings ?? Object.fromEntries(OPTS.filter((o) => o.editable).map((o) => [o.name, o.status])) };
     printer.state = "busy";
     report("print", { type: "print", action: "start", state: "printing", timestamp: Date.now(), code: 200, data: jobData() });
     j.timer = setInterval(() => {
       if (j.state !== "printing") return;
       j.layer++;
-      // Peel force: no known unit. Thousands during bottom layers, about -60 to -100 on normal layers, sign flips.
+      // Peel force (no known unit), as a real P1 read on firmware 5.0.7.5: about -560 on wide base layers, about
+      // -60 to -100 on thin normal layers, and the sign can flip within a layer cycle.
       const bottom = j.layer <= 6, detached = detachAt && j.layer >= detachAt;
-      j.peel = Math.round(detached ? (Math.random() - 0.5) * 12 : bottom ? 1500 + Math.random() * 1500 : -(60 + Math.random() * 40) * (Math.random() < 0.1 ? -1 : 1));
-      printer.resinTemp = +(30 + Math.sin(j.layer / 15) * 0.6 + Math.random() * 0.2).toFixed(2);
+      j.peel = Math.round(detached ? (Math.random() - 0.5) * 12 : bottom ? -(480 + Math.random() * 160) : -(60 + Math.random() * 40) * (Math.random() < 0.1 ? -1 : 1));
+      // Resin about 91-93 °F (33-34 °C) while printing with the heater on.
+      printer.resinTemp = +(33.3 + Math.sin(j.layer / 15) * 0.5 + Math.random() * 0.15).toFixed(2);
       report("print", { type: "print", action: "update", state: "printing", timestamp: Date.now(), code: 200, data: jobData() });
       if (j.layer >= j.total) finishJob("finished");
     }, layerMs);

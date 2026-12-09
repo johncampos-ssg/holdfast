@@ -29,13 +29,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  HTTP_PORT as DEFAULT_HTTP_PORT, CAMERA_PORT, SAFE_NAME, SAFE_TASK_SETTINGS, wifiWord, cToF, codeText, redact,
-  checkLocalPp1, bottomCheck, previewPng, getInfo, openSession, listFiles, currentTaskId, readProps, printerState,
-  queryAll, takeLock, sleep,
+  HTTP_PORT as DEFAULT_HTTP_PORT, CAMERA_PORT, SAFE_NAME, wifiWord, cToF, codeText, redact,
+  checkLocalPp1, bottomCheck, previewPng, getInfo, openSession, listFiles, currentTaskId, readProps,
+  queryAll, takeLock, sleep, uploadFile, startPrint,
 } from "../src/index.mjs";
 
 const defaultStateDir = () => process.platform === "darwin"
@@ -81,31 +80,6 @@ const readReceipts = () => {
   if (!fs.existsSync(RECEIPTS)) return {};
   try { return JSON.parse(fs.readFileSync(RECEIPTS, "utf8")); } catch { die(`${RECEIPTS} is damaged: fix it by hand before uploading or starting.`); }
 };
-
-// One raw POST, the way the maker's desktop app uploads. Always to the saved address (only the path comes from
-// the printer). No retry: a resend could leave a half-written file.
-function postFile(ip, uploadUrl, file, name, size, md5hex) {
-  const p = new URL(uploadUrl);
-  if (Number(p.port || 80) !== HTTP_PORT || !p.pathname.startsWith("/upload")) throw new Error("unexpected upload URL from the printer");
-  const urlPath = p.pathname.replace(/\/?$/, "/") + encodeURIComponent(name);
-  return new Promise((res, rej) => {
-    const req = http.request({ host: ip, port: HTTP_PORT, method: "POST", path: urlPath, timeout: 60000,
-      headers: { "Content-Type": "application/octet-stream", "Content-Length": size, md5: md5hex } }, (r) => {
-      let b = ""; r.on("data", (d) => (b += d));
-      r.on("end", () => { let j = null; try { j = JSON.parse(b); } catch {} res({ http: r.statusCode, body: j, raw: b.slice(0, 300) }); });
-    });
-    req.on("timeout", () => req.destroy(new Error("upload stalled for 60 s")));
-    req.on("error", rej);
-    let sent = 0, last = Date.now();
-    const rs = fs.createReadStream(file);
-    rs.on("data", (c) => {
-      sent += c.length;
-      if (Date.now() - last > 5000) { last = Date.now(); say(`  sent ${(sent / 1e6).toFixed(1)} of ${(size / 1e6).toFixed(1)} MB`); }
-    });
-    rs.on("error", (e) => req.destroy(e));
-    rs.pipe(req);
-  });
-}
 
 const toF = (c) => `${cToF(c).toFixed(0)} °F`;
 
@@ -173,31 +147,18 @@ try {
     const file = path.resolve(args[0] && !args[0].startsWith("--") ? args[0] : die("usage: upload <file.pp1> [--as <name.pp1>]"));
     const name = args.includes("--as") ? args[args.indexOf("--as") + 1] : path.basename(file);
     if (!SAFE_NAME.test(name || "")) die(`Printer-side name "${name}" is not plain: use letters, digits, - and _, up to 45 characters, ending .pp1 (pick one with --as).`);
-    const { size, md5: sum } = checkLocalPp1(file);
+    checkLocalPp1(file);
     readReceipts();                                   // a damaged receipts file stops us before anything is sent
     await session(async (s) => {
-      const state = await printerState(s);
-      if (state !== "free") die(`The printer is "${state}", not free: no upload while it is busy.`);
-      const records = await listFiles(s, "listLocal");
-      if (records.some((r) => r.filename === name)) die(`"${name}" is already on the printer. Holdfast never overwrites or deletes: send it under a new name with --as.`);
-      if (records.filter((r) => !r.is_dir).length >= 45) die("45 or more files on the printer already (it refuses past 50): clear some on the touchscreen first.");
-      const sp = await readProps(s, ["free_space", "total_space"]);
-      if (typeof sp.free_space !== "number") die("The printer didn't report its free space. Not sending.");
-      if (sp.free_space < 2 * size + 100e6) die(`Not enough free space on the printer (${(sp.free_space / 1e6).toFixed(0)} MB free).`);
-      say(`sending ${path.basename(file)} as ${name}: ${(size / 1e6).toFixed(2)} MB, md5 ${sum}`);
-      let r, after, sendErr = null;
-      try { r = await postFile(s.ip, s.creds.fileUploadUrl || `http://${s.ip}:${HTTP_PORT}/upload/`, file, name, size, sum); }
-      catch (e) { sendErr = e.message; r = { http: null, body: null, raw: "" }; }
-      const ok = r.http === 200 && r.body?.code === 200 && r.body?.message === "OK";   // the maker's own success test
-      try { after = (await listFiles(s, "listLocal")).find((x) => x.filename === name); } catch {}
-      const sizeOk = after?.size === size;
+      let last = Date.now();
+      const rc = await uploadFile(s, { file, name, say, onProgress: (sent, size) => { if (Date.now() - last > 5000) { last = Date.now(); say(`  sent ${(sent / 1e6).toFixed(1)} of ${(size / 1e6).toFixed(1)} MB`); } } });
       const receipts = readReceipts();                 // every attempt gets a receipt, good or not
-      receipts[name] = { from: file, size, md5: sum, at: new Date().toISOString(), reply: r.body ?? r.raw, http: r.http, error: sendErr, listedSize: after?.size ?? null, good: ok && sizeOk };
+      receipts[name] = rc;
       fs.writeFileSync(RECEIPTS + ".tmp", JSON.stringify(receipts, null, 2)); fs.renameSync(RECEIPTS + ".tmp", RECEIPTS);   // atomic
-      if (sendErr) die(`UPLOAD FAILED: ${sendErr}. Do not print "${name}". Do not resend under the same name.`);
-      say(`printer reply: HTTP ${r.http} ${JSON.stringify(r.body ?? r.raw)}`);
-      say(`listed on printer: ${after ? `${after.size} bytes` : "NOT FOUND"} (expected ${size})`);
-      if (!(ok && sizeOk)) die("UPLOAD NOT CONFIRMED. Do not print this file. Do not resend under the same name.");
+      if (rc.error) die(`UPLOAD FAILED: ${rc.error}. Do not print "${name}". Do not resend under the same name.`);
+      say(`printer reply: HTTP ${rc.http} ${JSON.stringify(rc.reply)}`);
+      say(`listed on printer: ${rc.listedSize != null ? `${rc.listedSize} bytes` : "NOT FOUND"} (expected ${rc.size})`);
+      if (!rc.good) die("UPLOAD NOT CONFIRMED. Do not print this file. Do not resend under the same name.");
       say(`upload confirmed. Receipt saved in ${RECEIPTS}.`);
     });
   } else if (cmd === "start") {
@@ -206,15 +167,12 @@ try {
     const usb = args.includes("--usb"), local = args.includes("--local");
     if (usb === local) die("Say where the file is: --local (sent with `upload`) or --usb (on the stick).");
     if (!/^[^/\\]{1,100}\.pp1$/.test(name)) die(`"${name}" is not a plain .pp1 file name.`);
-    const weakOk = args.includes("--weak-bottom-ok");
-    // --smart: Intelligent Release + light-off compensation ON, as the maker ships them. Without it they go OFF.
-    const smart = args.includes("--smart");
-    if (smart && args.includes("--minimal")) die("--smart and --minimal can't be combined (--minimal sends no smart options).");
-    const OURS = smart ? { ...SAFE_TASK_SETTINGS, dynamicRelease: 1, offLightCompensation: 1 } : SAFE_TASK_SETTINGS;
+    const weakOk = args.includes("--weak-bottom-ok"), smart = args.includes("--smart"), minimal = args.includes("--minimal");
+    if (smart && minimal) die("--smart and --minimal can't be combined (--minimal sends no smart options).");
     if (local) {
       // Will the bottom layers hold the part on the plate? Checked on our local copy (same md5 as the upload).
       const rc = readReceipts()[name], src = rc?.from;
-      let why = [];                                  // no receipt at all: the session below refuses it
+      let why = [];                                  // no receipt at all: startPrint refuses it
       if (!rc) {}
       else if (!src || !fs.existsSync(src)) why = ["its local copy is gone, so its bottom layers can't be checked"];
       else if (crypto.createHash("md5").update(fs.readFileSync(src)).digest("hex") !== rc.md5) why = ["its local copy changed since the upload, so the check can't vouch for the printer's copy"];
@@ -223,82 +181,8 @@ try {
       if (why.length) say(`WARNING (--weak-bottom-ok): ${why.join("; ")}`);
     } else say("note: a USB file's bottom layers can't be checked from here; use only files sliced with a safe profile.");
     await session(async (s) => {
-      const { send, m } = s;
-      const state = await printerState(s);
-      if (state !== "free") die(`The printer is "${state}", not free: refusing to start.`);
-      const rec = (await listFiles(s, usb ? "listUdisk" : "listLocal")).find((x) => x.filename === name && !x.is_dir);
-      if (!rec) die(`"${name}" is not on the ${usb ? "USB stick" : "printer"}.`);
-      if (local) {
-        const rc = readReceipts()[name];
-        if (!rc?.good) die(`"${name}" has no confirmed upload receipt from Holdfast. Send a fresh copy with \`upload --as <new name>\`.`);
-        if (rc.size !== rec.size) die(`"${name}" on the printer is ${rec.size} bytes, but the receipt says ${rc.size}. Not starting.`);
-      }
-      // Every part the printer reports (plate, vat, sensors, screen) must be present before UV comes on.
-      const parts = (await readProps(s, ["connect"])).connect || {};
-      if (!Object.keys(parts).length) die("The printer didn't report its parts (plate, vat, sensors). Not starting.");
-      const missing = Object.entries(parts).filter(([, v]) => !v).map(([k]) => k);
-      if (missing.length) die(`The printer reports missing parts: ${missing.join(", ")}. Not starting.`);
-      const rt = (await readProps(s, ["resin_temp"])).resin_temp;
-      say(`parts: all present. resin: ${rt != null ? toF(rt) : "?"}`);
-      // Ask which print options the printer supports, then send EVERY supported + editable one: ours from the
-      // profile, the rest (autoTop, ...) as the printer has them, so nothing is left to chance.
-      const t1 = m.count; send("status", "autoOperation", "getStatus");
-      const ao = await m.waitFor((x) => x.type === "autoOperation" && Array.isArray(x.data?.currentStatus), 8000, t1);
-      if (ao.code != null && ![0, 200].includes(ao.code)) die(`The printer's option list came back with code ${ao.code} ${codeText(ao.code)}. Not starting.`);
-      const opts = ao.data.currentStatus;
-      if (!opts.length) die("The printer sent an empty option list. Not starting.");
-      const nowOn = opts.filter((o) => ["dynamicRelease", "offLightCompensation"].includes(o.name) && o.status).map((o) => o.name);
-      if (nowOn.length && !smart) say(`note: the printer's own default has ${nowOn.join(" and ")} ON; this start asks for OFF`);
-      if (smart) say("smart: this start asks for Intelligent Release and light-off compensation ON");
-      const settings = {};
-      for (const o of opts) if (o.support && o.editable) settings[o.name] = o.name in OURS ? OURS[o.name] : o.status;
-      const unsupported = Object.keys(OURS).filter((k) => !(k in settings));
-      if (unsupported.length) say(`note: the printer doesn't offer ${unsupported.join(", ")} as a print option`);
-      if (!("dynamicRelease" in settings) || !("offLightCompensation" in settings)) die("The printer didn't list Intelligent Release / light-off compensation as print options, so we can't set them. Not starting.");
-      const filetype = usb ? 2 : 1;
-      const data = args.includes("--minimal")
-        ? { taskid: "-1", filetype, file_key: "", file_name: "", filename: name, filepath: "/", task_settings: { ai_detect: 0, camera_timelapse: 1 } }
-        : { taskid: "-1", task_mode: 1, filetype, filename: name, filepath: "/", filesize: rec.size, md5: "", project_type: 1, task_settings: settings };
-      say(`starting ${name} from ${usb ? "the USB stick" : "printer storage"} (${rec.size} bytes)\nsending: ${JSON.stringify(data)}`);
-      const t0 = m.count, began = Date.now();
-      send("print", "print", "start", data);
-      // Watch the printer's own account: copying -> printing -> pre-print checks -> first layer. Stop at layer 1,
-      // at any problem, or after the watch time. A start is sent once and never resent.
-      const MUST = smart ? { dynamicRelease: 1, offLightCompensation: 1 } : { dynamicRelease: 0, offLightCompensation: 0 };
-      let seen = t0, printingAt = 0, layer = 0, echoed = null, problem = null, settingsOff = [];
-      let begunAt = 0;   // any start report (copying/printing): after it, status "free" means the job ended
-      while (Date.now() - began < START_WATCH_MS && layer < 1 && !problem) {
-        await sleep(500);
-        if (m.err) { problem = `connection dropped: ${m.err.message}`; break; }
-        for (const { msg } of m.since(seen)) {
-          if (msg.type === "status" && begunAt && msg.state === "free") { problem ||= "the printer went back to free (stopped on its screen?)"; continue; }
-          if (!["print", "autoOperation", "buried"].includes(msg.type)) continue;
-          const d = msg.data || {};
-          const extra = (d.progress != null ? ` ${d.progress}%` : "") + (d.curr_layer != null ? ` layer ${d.curr_layer}` : "") + (d.heating_remain_time != null ? ` heating ${d.heating_remain_time} left` : "");
-          if (msg.type === "print" && msg.action === "start" && msg.state) begunAt ||= Date.now();
-          const checks = (d.checkStatus || d.currentStatus || []).filter((c) => c.status != null).map((c) => `${c.name}:${c.status}`).join(" ");
-          say(`  ${msg.type}/${msg.action} ${msg.state || ""}${extra}${msg.code != null ? ` code ${msg.code} ${codeText(msg.code)}` : ""}${msg.msg ? ` "${msg.msg}"` : ""}${checks ? ` [${checks}]` : ""}`);
-          if (msg.code != null && ![0, 200].includes(msg.code)) problem ||= `printer answered code ${msg.code} ${codeText(msg.code)} ${msg.msg || ""}`;
-          if (msg.type === "buried" && /error|finish/i.test(msg.action || "")) problem ||= `printer logged ${msg.action}${d.error_code != null ? ` code ${d.error_code} ${codeText(d.error_code)}` : ""}${d.finish_type ? ` (${d.finish_type})` : ""}`;
-          if (msg.type === "print" && /fail|stop|cancel|finish|pause|waiting/i.test(msg.state || "")) problem ||= `printer says "${msg.state}"`;
-          if (msg.state === "printing" && !printingAt) printingAt = Date.now();
-          if (Number(d.curr_layer) > layer) layer = Number(d.curr_layer);
-          if (d.task_settings && !echoed) {
-            echoed = d.task_settings;
-            const want = args.includes("--minimal") ? MUST : { ...MUST, ...data.task_settings };
-            settingsOff = Object.entries(want).filter(([k, v]) => echoed[k] !== v).map(([k, v]) => `${k}=${k in echoed ? echoed[k] : "missing"} (wanted ${v})`);
-            const mustOff = Object.keys(MUST).filter((k) => echoed[k] !== MUST[k]);
-            say(settingsOff.length ? `  WARNING: the printer kept its own setting for: ${settingsOff.join(", ")}` : "  print options: as we asked");
-            if (mustOff.length) problem ||= `the printer didn't take ${mustOff.join(" and ")} as asked (${smart ? "ON" : "OFF"}). Pause now if you don't want this print`;
-          }
-        }
-        seen = m.count;
-      }
-      if (!echoed) say("print options: the printer didn't echo them; check the screen");
-      if (problem) die(`START PROBLEM: ${problem}. Nothing is resent. Check the printer screen.`);
-      if (layer < 1) die(printingAt ? "Still in pre-print checks after the watch time. Check the printer screen; nothing is resent." : "No 'printing' report within the watch time. Check the printer screen; nothing is resent.");
-      say(`The printer is on layer ${layer}. Watch the first layers.`);
-      if (settingsOff.length) die("The print is running, but some options differ from ours (see WARNING).");
+      const r = await startPrint(s, { name, usb, smart, minimal, receipt: local ? readReceipts()[name] : null, watchMs: START_WATCH_MS, say });
+      if (r.settingsOff.length) die("The print is running, but some options differ from ours (see WARNING).");
     });
   } else if (cmd === "timelapse") {
     await session(async (s) => {

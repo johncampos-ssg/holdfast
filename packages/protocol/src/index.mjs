@@ -5,3 +5,5 @@ export * from "./zip.mjs";
 export * from "./pp1.mjs";
 export * from "./client.mjs";
 export * from "./lock.mjs";
+export * from "./layers.mjs";
+export * from "./printing.mjs";

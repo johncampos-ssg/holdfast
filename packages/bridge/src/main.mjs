@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+// Holdfast bridge: the one always-on program that talks to the printer and serves the app.
+//
+//   node packages/bridge/src/main.mjs --demo                   run against the built-in fake printer
+//   node packages/bridge/src/main.mjs --printer <address>      run against a real printer (LAN mode on)
+//
+// Options (or environment):
+//   --listen <host>     address to listen on (HOLDFAST_LISTEN, default 127.0.0.1). Private networks only.
+//   --port <n>          port (HOLDFAST_PORT, default 8765)
+//   --data <dir>        data folder (HOLDFAST_DATA)
+//   --host <name>       extra host name the app is reached by (repeatable; HOLDFAST_HOSTS, comma separated)
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { redact, sleep } from "../../protocol/src/index.mjs";
+import { openStore } from "./store.mjs";
+import { PrinterLink } from "./link.mjs";
+import { Model } from "./model.mjs";
+import { Camera } from "./camera.mjs";
+import { Library, Requests } from "./send.mjs";
+import { vapidKeys, pushAll } from "./push.mjs";
+import { createServer, isPrivateCaller } from "./server.mjs";
+
+const { values: a } = parseArgs({ options: {
+  demo: { type: "boolean" }, printer: { type: "string" }, listen: { type: "string" }, port: { type: "string" },
+  data: { type: "string" }, host: { type: "string", multiple: true }, "demo-speed": { type: "string" },
+} });
+const defaultData = () => process.platform === "darwin" ? path.join(os.homedir(), "Library/Application Support/Holdfast") : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local/share"), "holdfast");
+const config = {
+  demo: !!a.demo,
+  listen: a.listen || process.env.HOLDFAST_LISTEN || "127.0.0.1",
+  port: Number(a.port || process.env.HOLDFAST_PORT || 8765),
+  dataDir: a.data || process.env.HOLDFAST_DATA || defaultData(),
+  hosts: [...(a.host || []), ...(process.env.HOLDFAST_HOSTS || "").split(",")].map((h) => h.trim().toLowerCase()).filter(Boolean),
+  printer: a.printer || process.env.HOLDFAST_PRINTER || null,
+  pushSubject: process.env.HOLDFAST_PUSH_SUBJECT || "mailto:holdfast@localhost",
+};
+if (config.demo) config.dataDir = path.join(config.dataDir, "demo");
+const log = (...x) => console.log(`${new Date().toISOString()} ${redact(x.join(" "))}`);
+
+if (!["127.0.0.1", "::1", "localhost"].includes(config.listen) && !isPrivateCaller(config.listen)) {
+  console.error("Holdfast only listens on loopback or a private-network address. It is never put on the public internet.");
+  process.exit(2);
+}
+
+fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+fs.mkdirSync(path.join(config.dataDir, "photos"), { recursive: true });
+const store = openStore(config.dataDir);
+
+// ---- the printer (or the fake one) ----
+let ip = config.printer, httpPort, cameraPort, fake = null, demoLoop = null;
+if (config.demo) {
+  const { startFakePrinter, demoPp1 } = await import("../../fake-printer/src/index.mjs");
+  fake = await startFakePrinter();
+  ip = "127.0.0.1"; httpPort = fake.ports.http; cameraPort = fake.ports.camera;
+  const speed = Number(a["demo-speed"] || 1);
+  fake.printer.autoStart = { total: 300, layerMs: 1200 / speed, timeScale: 9 };
+  demoLoop = { fake, demoPp1, speed };
+  log(`demo mode: fake printer on 127.0.0.1 (http ${httpPort}, camera ${cameraPort})`);
+} else if (!ip) {
+  const saved = (() => { try { return JSON.parse(fs.readFileSync(path.join(config.dataDir, "printer.json"), "utf8")); } catch { return null; } })();
+  ip = saved?.ip;
+  if (!ip) { console.error("No printer address. Run with --printer <address> (or --demo to try it without a printer)."); process.exit(2); }
+}
+if (!config.demo) {
+  fs.writeFileSync(path.join(config.dataDir, "printer.json"), JSON.stringify({ ip }), { mode: 0o600 });
+  // For tests against the fake printer only (it listens on random ports).
+  httpPort = Number(process.env.HOLDFAST_PRINTER_HTTP_PORT) || undefined;
+  cameraPort = Number(process.env.HOLDFAST_PRINTER_CAMERA_PORT) || undefined;
+}
+
+const model = new Model(store);
+const envMs = (k) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : undefined);   // test-only timing overrides
+const link = new PrinterLink({ ip, httpPort, lockFile: path.join(config.dataDir, "holdfast.lock"), log,
+  ...(envMs("HOLDFAST_KICK_WAIT_MS") && { kickWait: envMs("HOLDFAST_KICK_WAIT_MS") }), ...(envMs("HOLDFAST_MIN_BACKOFF_MS") && { minBackoff: envMs("HOLDFAST_MIN_BACKOFF_MS") }) });
+link.on("status", (st) => { model.setConnection(st); if (st.state !== "online") model.setCamera({ live: false }); });
+link.on("message", (msg) => model.onMessage(msg));
+link.on("dropped", (why) => log("printer dropped the connection:", why));
+const camera = new Camera({ link, model, ip, port: cameraPort, log });
+const lib = new Library(config.dataDir, store, model);
+const requests = new Requests(store, model, link, lib, { log, watchMs: Number(process.env.HOLDFAST_START_WATCH_MS) || undefined });
+const keys = vapidKeys(store);
+const push = { publicKey: keys.publicKey, send: (p) => pushAll(store, p, { subject: config.pushSubject, log }) };
+
+// ---- the end photo: wait for the plate to rise, light on, 3 frames, keep the most detailed, light back ----
+async function endPhoto(printId, { wait = 45000 } = {}) {
+  await sleep(wait);
+  const lightBefore = model.s.printer.light;
+  const setLight = (on) => link.run((s) => s.control("light", "light", "control", { type: 3, status: on ? 1 : 0 })).catch(() => {});
+  if (!lightBefore) { await setLight(true); await sleep(1500); }
+  let best = null;
+  try {
+    for (let i = 0; i < 3; i++) {
+      const jpg = await camera.still({ fresherThan: 0 });
+      if (!best || jpg.length > best.length) best = jpg;   // more detail -> larger JPEG: a cheap sharpness proxy
+      await sleep(2000);
+    }
+  } finally { if (!lightBefore) await setLight(false); }
+  const file = `print-${printId ?? "x"}-${Date.now()}.jpg`;
+  fs.writeFileSync(path.join(config.dataDir, "photos", file), best);
+  model.setPhoto(printId, file);
+  return { photo: file };
+}
+
+model.on("finished", async ({ printId, file }) => {
+  let photo = null;
+  try { photo = (await endPhoto(printId, { wait: config.demo ? 3000 : 45000 })).photo; } catch (e) { log("end photo failed:", e.message); }
+  push.send({ title: "Did it stick?", body: `${file}: the printer says finished. That isn't the same thing. Look at the photo.`, tag: "finished", url: "/", urgent: true, ...(photo && { image: `/api/v1/prints/${printId}/photo.jpg` }) });
+});
+const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you" };
+model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KINDS[al.kind], body: al.text, tag: al.kind, url: "/" }); });
+
+const server = createServer({ model, link, camera, store, lib, requests, push, config, log, endPhoto });
+server.listen(config.port, config.listen, () => log(`Holdfast is listening on http://${config.listen}:${config.port}`));
+await link.start();
+
+// Demo: keep the fake printer busy, so the app always has something to show.
+if (demoLoop) {
+  lib.add("demo-part.pp1", demoLoop.demoPp1());
+  const tick = async () => {
+    const free = !demoLoop.fake.printer.job && demoLoop.fake.printer.state === "free";
+    if (free && link.online) {
+      // After a finish, answer "held" by itself after a while (only in demo mode), then start the next print.
+      if (model.s.phase === "unchecked" && Date.now() - (model.s.lastPrint?.at || 0) > 90000 / demoLoop.speed) model.verdict("held");
+      if (!["unchecked", "starting", "printing", "paused"].includes(model.s.phase) && !model.s.vatLock.on) {
+        if (Date.now() - (model.s.lastPrint?.at || 0) > 20000 / demoLoop.speed) demoLoop.fake.runPrint({ ...demoLoop.fake.printer.autoStart, filename: "demo-part.pp1" });
+      } else if (model.s.vatLock.on && model.s.phase !== "unchecked") model.vatChecked();
+    }
+  };
+  setInterval(() => tick().catch(() => {}), 3000);
+}
+
+const shutdown = async (sig) => {
+  log(`stopping (${sig})`);
+  camera.shutdown();
+  await link.stop();
+  server.close();
+  await fake?.close();
+  store.close();
+  process.exit(0);
+};
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
