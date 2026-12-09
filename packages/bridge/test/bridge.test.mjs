@@ -106,3 +106,19 @@ test("kicked off by another app, it waits and comes back by itself", async () =>
 test("no private values in the bridge's log", () => {
   assert.ok(!/fake-password|FAKE-SERIAL-0000|FAKEDEVICE/.test(logs), logs);
 });
+
+test("a print that ended while the bridge was away is 'not checked', never success", async () => {
+  const { Model } = await import("../src/model.mjs");
+  const { openStore } = await import("../src/store.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holdfast-model-"));
+  const st = openStore(dir);
+  const m1 = new Model(st);
+  m1.onMessage({ type: "print", action: "update", state: "printing", data: { filename: "x.pp1", curr_layer: 40, total_layers: 100 } });
+  assert.equal(m1.s.phase, "printing");
+  const m2 = new Model(st);                     // the bridge restarts
+  assert.equal(m2.s.phase, "printing");
+  m2.onMessage({ type: "status", action: "workReport", state: "free" });
+  assert.equal(m2.s.phase, "unchecked");
+  assert.equal(m2.s.vatLock.on, true);
+  st.close(); fs.rmSync(dir, { recursive: true, force: true });
+});

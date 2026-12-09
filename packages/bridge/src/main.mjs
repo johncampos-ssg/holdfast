@@ -71,6 +71,7 @@ if (!config.demo) {
 }
 
 const model = new Model(store);
+model.s.demo = config.demo;
 const envMs = (k) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : undefined);   // test-only timing overrides
 const link = new PrinterLink({ ip, httpPort, lockFile: path.join(config.dataDir, "holdfast.lock"), log,
   ...(envMs("HOLDFAST_KICK_WAIT_MS") && { kickWait: envMs("HOLDFAST_KICK_WAIT_MS") }), ...(envMs("HOLDFAST_MIN_BACKOFF_MS") && { minBackoff: envMs("HOLDFAST_MIN_BACKOFF_MS") }) });
@@ -113,11 +114,12 @@ model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KIN
 
 const server = createServer({ model, link, camera, store, lib, requests, push, config, log, endPhoto });
 server.listen(config.port, config.listen, () => log(`Holdfast is listening on http://${config.listen}:${config.port}`));
+// Demo: the demo part is made once (it takes a few seconds) and kept, before connecting.
+if (demoLoop && !lib.get("demo-part.pp1")) lib.add("demo-part.pp1", demoLoop.demoPp1());
 await link.start();
 
 // Demo: keep the fake printer busy, so the app always has something to show.
 if (demoLoop) {
-  lib.add("demo-part.pp1", demoLoop.demoPp1());
   const tick = async () => {
     const free = !demoLoop.fake.printer.job && demoLoop.fake.printer.state === "free";
     if (free && link.online) {

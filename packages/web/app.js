@@ -61,6 +61,8 @@ function render() {
   const b = document.body, c = S.connection, j = S.job, phase = S.phase;
   b.dataset.phase = phase; b.dataset.conn = c.state;
   $("#conn-text").textContent = CONN[c.state] || c.state;
+  $(".machine-name").textContent = S.demo ? "Demo printer (pretend, not your P1)" : "Anycubic Photon P1";
+  b.dataset.demo = S.demo ? "1" : "";
 
   let head = HEAD[phase] || phase;
   if (c.state === "offline") head = "Can't reach the printer";
@@ -387,7 +389,7 @@ async function setupPush() {
 // ---------------- start ----------------
 (async () => {
   try { const s = await api("/state"); peel = s.peel || []; tempHistory = s.tempHistory || []; S = s; } catch {}
-  try { const { createScene } = await import("./scene.js"); scene = createScene($("#scene")); window.__holdfast = { scene }; } catch (e) { $("#view3d").hidden = true; $("#cam-empty").hidden = false; $("#cam-empty").textContent = "3D needs WebGL, which this browser doesn't offer."; }
+  try { const { createScene } = await import("./scene.js"); scene = createScene($("#scene")); } catch (e) { $("#view3d").hidden = true; $("#cam-empty").hidden = false; $("#cam-empty").textContent = "3D needs WebGL, which this browser doesn't offer."; }
   render();
   connect();
   show(TABS[location.pathname] || "now", false);

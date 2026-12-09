@@ -156,6 +156,14 @@ export class Model extends EventEmitter {
   }
 
   onFree() {
+    // We believed a print was running (saved before a bridge restart), but the printer is free: it ended while
+    // nobody was watching. We can't know how, so it is "finished, not checked" with the vat lock on.
+    if (!this.s.job && ACTIVE.has(this.s.phase)) {
+      const pr = this.printId ? this.store.print(this.printId) : null;
+      this.s.job = { file: pr?.file ?? "the last print", layer: pr?.last_layer ?? 0, total: pr?.total_layers ?? null };
+      this.alert("problem", "The print ended while Holdfast wasn't watching. Look at the plate.");
+      return this.endJob("finished");
+    }
     // The printer is free while we still think a job runs: it ended without telling us how.
     if (this.s.job && ACTIVE.has(this.s.phase) && this.s.job.layer > 0) this.endJob(this.s.job.total && this.s.job.layer >= this.s.job.total ? "finished" : "stopped");
     else if (this.s.job && ACTIVE.has(this.s.phase)) this.endJob("stopped");

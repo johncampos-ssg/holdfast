@@ -43,6 +43,7 @@ img { max-width: 100%; display: block; }
 .wordmark { font-weight: 500; font-size: 13px; letter-spacing: 0.32em; text-transform: uppercase; color: var(--ink); text-decoration: none; padding-right: 0.32em; }
 .machine { display: flex; align-items: baseline; gap: 14px; min-width: 0; font-size: 13px; color: var(--muted); }
 .machine-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body[data-demo="1"] .machine-name { color: var(--paused); font-weight: 500; }
 .conn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--offline); transform: translateY(-1px); }
 body[data-conn="online"] .conn-dot { background: var(--held); }
