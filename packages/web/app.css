@@ -291,10 +291,30 @@ body[data-demo="1"] .setup-current b:first-child { color: var(--paused); }
 .setup-row input:focus { outline: 2px solid var(--ink); outline-offset: 1px; border-color: var(--ink); }
 .found { margin-top: 16px; }
 .found-text { font-weight: 600; }
-.found-text::before { content: ""; display: inline-block; width: 10px; height: 10px; background: var(--held); margin-right: 10px; vertical-align: 0.05em; }
+.found-text::before { content: ""; display: inline-block; width: 10px; height: 10px; background: var(--ink); margin-right: 10px; vertical-align: 0.05em; }
 .found .btn { margin-top: 14px; }
 .setup-foot { margin-top: 22px; max-width: 62ch; color: var(--muted); font-size: 13.5px; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* ---------- connect Claude ---------- */
+.claude-can { list-style: none; padding: 0; margin: 28px 0 8px; max-width: 760px; border-top: 1px solid var(--line); }
+.claude-can li { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.claude-can b { font-weight: 600; }
+.mark { width: 10px; height: 10px; background: var(--ink); transform: translateY(1px); }
+.mark.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.ap-by { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.foot .link-btn { color: inherit; font-weight: 400; margin-left: 4px; padding: 0; }
+.foot .link-btn:hover { color: var(--ink); }
+#agent-form { margin-top: 22px; }
+.agent-key { margin-top: 18px; max-width: 760px; }
+.cmd {
+  margin: 10px 0 4px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--soft); border: 1px solid var(--line);
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;
+}
+.agents-h { font-size: 15px; font-weight: 600; margin-top: 32px; }
+.agents { list-style: none; padding: 0; margin-top: 8px; max-width: 760px; }
+.agents li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.agents small { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
 
 /* ---------- small screens ---------- */
 @media (max-width: 860px) {

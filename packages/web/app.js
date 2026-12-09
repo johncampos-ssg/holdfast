@@ -24,14 +24,15 @@ let peel = [], tempHistory = [];
 let scene = null, sceneModelFor = null, view = "3d";
 
 // ---------------- routing ----------------
-const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/setup": "setup" };
+const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/setup": "setup", "/claude": "claude" };
 function show(tab, push = true) {
-  for (const v of ["now", "send", "prints", "setup"]) $(`#view-${v}`).hidden = v !== tab;
+  for (const v of ["now", "send", "prints", "setup", "claude"]) $(`#view-${v}`).hidden = v !== tab;
   for (const a of $$(".tabs a")) a.toggleAttribute("aria-current", a.dataset.tab === tab), a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : 0;
   if (push) history.pushState(null, "", Object.keys(TABS).find((k) => TABS[k] === tab));
   if (tab === "send") loadLibrary();
   if (tab === "prints") loadHistory();
   if (tab === "setup") openSetup();
+  if (tab === "claude") { $("#agent-key").hidden = true; loadAgents(); }
   if (tab === "now") { requestAnimationFrame(() => { scene?.resize(); drawCharts(); }); setCamera(view === "cam"); } else setCamera(false);
 }
 for (const a of $$(".tabs a")) a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.tab); });
@@ -100,7 +101,8 @@ function render() {
   const alert = S.alerts?.[0];
   if (!["online", "released", "setup"].includes(c.state) && c.detail) { n.hidden = false; n.textContent = c.detail; }
   else if (j?.problem) { n.hidden = false; n.innerHTML = `<b>The printer reports a problem:</b> ${esc(j.problem)}. Check its screen.`; }
-  else if (alert && Date.now() - alert.at < 10 * 60000 && ["bottom-done", "problem", "approved"].includes(alert.kind)) { n.hidden = false; n.textContent = alert.text; }
+  else if (S.requests?.find((r) => r.by === "agent")) { const r = S.requests.find((x) => x.by === "agent"); n.hidden = false; n.innerHTML = `<b>Claude asks to start ${esc(r.file)}.</b> Nothing starts until you approve. <button class="link-btn" type="button" data-review="${esc(r.id)}">Review</button>`; }
+  else if (alert && Date.now() - alert.at < 10 * 60000 && ["bottom-done", "problem", "approved", "agent-ask"].includes(alert.kind)) { n.hidden = false; n.textContent = alert.text; }
   else n.hidden = true;
 
   // pause: always available while something runs
@@ -381,7 +383,15 @@ function addFile(file) {
 let req = null;
 async function requestStart(file) {
   try { req = await api("/requests", { file }); } catch (e) { $("#send-error").hidden = false; $("#send-error").textContent = e.message; return; }
-  const d = req.detail, r = d.report || {};
+  openApproval(req);
+}
+/** Review a request someone else made (Claude), from the notice or from the link Claude gave. */
+async function reviewRequest(id) {
+  try { const r = await api(`/requests/${encodeURIComponent(id)}`); if (r.status !== "pending") return flash(`That request is ${r.status}.`); req = r; openApproval(r); } catch (e) { flash(e.message); }
+}
+function openApproval(req) {
+  const file = req.file, d = req.detail, r = d.report || {};
+  $("#ap-by").hidden = d.by !== "agent";
   $("#ap-file").textContent = file;
   $("#ap-preview").src = `/api/v1/files/${encodeURIComponent(file)}/preview.png`;
   const row = (k, v) => (v == null ? "" : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
@@ -445,8 +455,8 @@ async function setupPush() {
   if (!("serviceWorker" in navigator) || !isSecureContext) return;
   const reg = await navigator.serviceWorker.register("/sw.js").catch(() => null);
   if (!reg || !("PushManager" in window)) return;
-  const row = $(".connection .row");
-  const btn = document.createElement("button"); btn.className = "btn btn-quiet"; btn.type = "button";
+  const row = $(".foot p");
+  const btn = document.createElement("button"); btn.className = "link-btn"; btn.type = "button";
   const existing = await reg.pushManager.getSubscription();
   btn.textContent = existing ? "Send a test alert" : "Turn on alerts on this device";
   btn.addEventListener("click", async () => {
@@ -474,4 +484,37 @@ async function setupPush() {
   connect();
   show(TABS[location.pathname] || "now", false);
   setupPush();
+  // A link Claude gave ("approve here") opens that request's review straight away.
+  const asked = new URLSearchParams(location.search).get("request");
+  if (asked) { history.replaceState(null, "", location.pathname); reviewRequest(asked); }
 })();
+
+$("#notice").addEventListener("click", (e) => { const id = e.target.closest("[data-review]")?.dataset.review; if (id) reviewRequest(id); });
+
+// ---------------- connect Claude ----------------
+$("#connect-claude").addEventListener("click", (e) => { e.preventDefault(); show("claude"); });
+async function loadAgents() {
+  let list = [];
+  try { list = await api("/agents"); } catch {}
+  $("#agents").innerHTML = list.map((a) => `<li><span><b>${esc(a.label)}</b> <small>made ${day(a.createdAt)}${a.lastUsed ? `, last used ${day(a.lastUsed)} ${clock(a.lastUsed)}` : ", not used yet"}</small></span>
+    <button class="link-btn" type="button" data-remove-agent="${esc(a.id)}">Remove</button></li>`).join("");
+  $("#agents-wrap").hidden = !list.length;
+}
+$("#agent-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const { token, agent } = await api("/agents", { label: $("#agent-label").value.trim() || "Claude" });
+    $("#agent-cmd").textContent = `claude mcp add --transport http holdfast ${location.origin}/mcp --header "Authorization: Bearer ${token}"`;
+    $("#agent-key").hidden = false; $("#agent-made").textContent = `Key made for ${agent.label}.`;
+    loadAgents();
+  } catch (err) { flash(err.message); }
+});
+$("#agent-copy").addEventListener("click", async () => {
+  const cmd = $("#agent-cmd").textContent;
+  try { await navigator.clipboard.writeText(cmd); $("#agent-copy").textContent = "Copied"; }
+  catch { getSelection().selectAllChildren($("#agent-cmd")); $("#agent-copy").textContent = "Selected: copy it"; }
+});
+$("#agents").addEventListener("click", async (e) => {
+  const id = e.target.closest("[data-remove-agent]")?.dataset.removeAgent; if (!id) return;
+  try { await api(`/agents/${id}/remove`, {}); loadAgents(); } catch (err) { flash(err.message); }
+});

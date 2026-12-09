@@ -130,14 +130,26 @@ export class Requests {
     if (usb) warnings.push("A file on the USB stick can't be checked from here. Use only files sliced with a safe profile.");
     if (report && !report.bottomOk) warnings.push(`Weak bottom layers: ${report.bottomWhy.join("; ")}. The part may cure onto the vat film instead of the plate.`);
     if (!usb && !u.good) warnings.push("This file isn't on the printer yet. It will be sent first.");
+    if (this.model.s.vatLock?.on) warnings.push(`Vat lock is on: ${this.model.s.vatLock.reason}`);
     const r = { id: crypto.randomUUID(), kind: "start", file, createdAt: Date.now(), status: "pending",
       detail: { usb, preset, by, report, warnings, checklist: CHECKLIST, md5: u?.md5 ?? null, needsTypedName: !!(report && !report.bottomOk) } };
     this.store.saveRequest(r);
     this.live.set(r.id, r);
-    this.model.alert("request", `Waiting for you: start ${file}?`, { requestId: r.id });
+    this.model.alert("request", by === "agent" ? `Claude asks to start ${file}. Review it in Holdfast.` : `Waiting for you: start ${file}?`, { requestId: r.id });
+    this.syncPending();
     return r;
   }
-  get(id) { return this.live.get(id) ?? this.store.request(id); }
+  get(id) {
+    const r = this.live.get(id) ?? this.store.request(id);
+    if (r?.status === "pending" && Date.now() - r.createdAt > REQUEST_TTL) { r.status = "expired"; this.store.saveRequest(r); this.syncPending(); }
+    return r;
+  }
+  /** Requests still waiting for a person, for the app ("Claude asks to start …") and for get_status. */
+  syncPending() {
+    this.model.s.requests = [...this.live.values()].filter((r) => r.status === "pending" && Date.now() - r.createdAt <= REQUEST_TTL)
+      .map((r) => ({ id: r.id, file: r.file, by: r.detail.by, createdAt: r.createdAt }));
+    this.model.changed();
+  }
 
   /**
    * A person approves. Checks again, right now: not expired, used once, every box ticked, vat lock off, same file,
@@ -158,7 +170,7 @@ export class Requests {
       const now = crypto.createHash("md5").update(fs.readFileSync(u.local_path)).digest("hex");
       if (now !== r.detail.md5 || u.md5 !== r.detail.md5) throw new Error("The file changed since the request. Ask again.");
     }
-    r.status = "approved"; r.decidedAt = Date.now(); this.store.saveRequest(r);
+    r.status = "approved"; r.decidedAt = Date.now(); this.store.saveRequest(r); this.syncPending();
     this.model.alert("approved", `Start approved: ${r.file}`);
     this.run(r).catch(() => {});
     return r;
@@ -166,7 +178,7 @@ export class Requests {
   deny(id) {
     const r = this.get(id);
     if (!r || r.status !== "pending") throw new Error("Nothing to deny.");
-    r.status = "denied"; r.decidedAt = Date.now(); this.store.saveRequest(r);
+    r.status = "denied"; r.decidedAt = Date.now(); this.store.saveRequest(r); this.syncPending();
     return r;
   }
 

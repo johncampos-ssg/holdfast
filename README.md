@@ -42,12 +42,29 @@ printer  <-- one connection -->  bridge (127.0.0.1)  <-- HTTPS on your private n
 Want to look first? `--demo` runs everything against a built-in pretend printer.
 
 The printer allows one app at a time. While Holdfast is connected, the Anycubic app and slicer can't reach it over
-LAN; use **Let go** in the app when you need them.
+LAN; use **Disconnect** at the bottom of the app when you need them.
+
+## Connect Claude
+
+Claude works through the bridge's one connection, so the app and Claude run at the same time. Holdfast has an MCP
+server built in at `/mcp` (Streamable HTTP).
+
+1. In the app, open **Connect Claude** (bottom of the page), name a key and press **Make a key**.
+2. Paste the command it shows into Terminal where you use Claude Code:
+   `claude mcp add --transport http holdfast http://<bridge>:8765/mcp --header "Authorization: Bearer <key>"`
+
+Claude can read the status, take a camera photo, check and add files, read past prints, switch the light and pause.
+It can only *ask* to start a print (`request_start`); the request appears in the app, and nothing starts until a
+person ticks the checklist and holds Start. Agent keys are refused on approval, verdicts, setup and key management.
+Keys are shown once and stored hashed; remove one in the app at any time.
+
+From another computer, Claude can add a file with
+`curl -H "Authorization: Bearer <key>" --data-binary @part.pp1 "http://<bridge>:8765/api/v1/files?name=part.pp1"`.
 
 ## Status
 
-Watching, sending with approval, time-lapses and first-run setup work against the fake printer. The first
-real-printer test is still to come. No real printer is contacted by any test.
+Watching, sending with approval, time-lapses, first-run setup and Claude (MCP) work against the fake printer. The
+first real-printer test is still to come. No real printer is contacted by any test.
 
 ## Layout
 

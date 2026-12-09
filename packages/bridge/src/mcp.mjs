@@ -1,0 +1,196 @@
+// Claude's door into Holdfast: an MCP server built into the bridge (Streamable HTTP at /mcp, JSON responses).
+// It never opens its own connection to the printer. It uses the bridge's one connection, so the app and Claude
+// work at the same time. Agents can look, pause, switch the light and *ask* for a start; only a person approves.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileReport } from "./send.mjs";
+import { currentTaskId, listFiles, sleep } from "../../protocol/src/index.mjs";
+
+const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const F = (c) => (c == null ? null : Math.round((c * 9) / 5 + 32));
+
+export const INSTRUCTIONS = `Holdfast watches and runs one resin printer (Anycubic Photon P1) on the owner's home network.
+Rules:
+- "Finished" from the printer is never success. After a print, look at the end photo (get_print_report or get_camera_image) and tell the owner what you see; only the owner records whether the part held.
+- Pausing is always allowed and always safe. Use pause_print the moment something looks wrong.
+- You can never start, resume or stop a print yourself. request_start asks the owner, who approves in the Holdfast app after a checklist. Then follow it with get_request.
+- Never retry a failed upload or start on your own. Explain what happened and ask the owner.
+- Temperatures are in °F. Peel force spikes and resin far below 77 °F are worth mentioning.
+- If get_status says DEMO, everything is a pretend printer. Say so; never present demo data as the owner's real printer.`;
+
+const tool = (name, description, properties = {}, required = [], annotations = {}) =>
+  ({ name, description, inputSchema: { type: "object", properties, required, additionalProperties: false }, annotations });
+const READ = { readOnlyHint: true, openWorldHint: false };
+
+export const TOOLS = [
+  tool("get_status", "What the printer is doing now: state, file, layer, time left, resin temperature, peel, alerts, and any start request waiting for the owner.", {}, [], READ),
+  tool("get_camera_image", "One live photo from inside the printer. light: auto turns the light on briefly if it is off and puts it back.", { light: { type: "string", enum: ["auto", "on", "off"], default: "auto" } }, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+  tool("list_files", "Files: in Holdfast's checked library (default), on the printer, or on its USB stick.", { where: { type: "string", enum: ["library", "printer", "usb"], default: "library" } }, [], READ),
+  tool("check_file", "Check a sliced .pp1 file on the bridge's computer without sending anything: whole zip, bottom layers, exposure, lift speed, layers, height, resin, time.", { path: { type: "string", description: "Absolute path on the computer running Holdfast" } }, ["path"], READ),
+  tool("add_file", "Check a .pp1 file on the bridge's computer and add it to Holdfast's library (never overwrites). It goes to the printer only after the owner approves a start. From another computer, POST the bytes to /api/v1/files?name=<name>.pp1 with your bearer token instead.", { path: { type: "string" }, name: { type: "string", description: "Plain name ending .pp1; defaults to the file's own name" } }, ["path"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+  tool("list_prints", "Past prints, newest first, with how each ended and the owner's verdict.", { limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } }, [], READ),
+  tool("get_print_report", "One print: settings, peel and temperature summary, how it ended, the owner's verdict, and the end photo.", { print_id: { type: "integer" } }, ["print_id"], READ),
+  tool("pause_print", "Pause the running print now. Always allowed.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+  tool("set_light", "Switch the printer's white camera light.", { on: { type: "boolean" } }, ["on"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+  tool("request_start", "Ask the owner to start a library file. Starts nothing: the owner reviews the report, ticks the checklist and holds Start in the Holdfast app. Returns the request id and a link for the owner.", { file: { type: "string" }, preset: { type: "string", enum: ["safe", "smart"], default: "safe" } }, ["file"], { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }),
+  tool("get_request", "Follow a start request: pending, approved, denied or expired, then sending and starting. wait_seconds waits for a change (up to 60).", { request_id: { type: "string" }, wait_seconds: { type: "integer", minimum: 0, maximum: 60, default: 0 } }, ["request_id"], READ),
+  tool("request_resume", "Ask the owner to resume a paused print. Resuming is done by a person on the printer's screen.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+  tool("request_stop", "Ask the owner to stop the print. Stopping is done by a person on the printer's screen.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+];
+
+/** Agent tokens: random, shown once, stored as a SHA-256 hash. */
+export class Agents {
+  constructor(store) { this.store = store; }
+  all() { return this.store.get("agents", []); }
+  list() { return this.all().map(({ hash, ...a }) => a); }
+  create(label) {
+    const token = `hf_${crypto.randomBytes(32).toString("base64url")}`;
+    const a = { id: crypto.randomUUID(), label: String(label || "Claude").slice(0, 40), createdAt: Date.now(), lastUsed: null, hash: crypto.createHash("sha256").update(token).digest("hex") };
+    this.store.set("agents", [...this.all(), a]);
+    return { token, agent: (({ hash, ...x }) => x)(a) };
+  }
+  remove(id) { const all = this.all(); const left = all.filter((a) => a.id !== id); this.store.set("agents", left); return left.length < all.length; }
+  /** The agent a bearer header belongs to, or null. Compares hashes in constant time. */
+  check(header) {
+    const m = /^Bearer\s+(hf_[A-Za-z0-9_-]{20,100})$/.exec(header || "");
+    if (!m) return null;
+    const h = crypto.createHash("sha256").update(m[1]).digest();
+    const all = this.all();
+    const a = all.find((x) => crypto.timingSafeEqual(Buffer.from(x.hash, "hex"), h));
+    if (a && (!a.lastUsed || Date.now() - a.lastUsed > 60000)) { a.lastUsed = Date.now(); this.store.set("agents", all); }
+    return a ?? null;
+  }
+}
+
+export function createMcp(ctx) {
+  const { model, link, camera, store, lib, requests, config } = ctx;
+  const demo = () => (model.s.demo ? "DEMO (pretend printer, not the owner's real one). " : "");
+  const text = (t, structured) => ({ content: [{ type: "text", text: demo() + t }], ...(structured && { structuredContent: structured }) });
+  const refuse = (t) => ({ content: [{ type: "text", text: demo() + t }], isError: true });
+  const readPp1 = (p) => {
+    if (typeof p !== "string" || !path.isAbsolute(p) || !/\.pp1$/i.test(p)) throw new Error("Give an absolute path to a .pp1 file.");
+    const st = fs.statSync(p);
+    if (!st.isFile() || st.size > 600e6) throw new Error("That isn't a .pp1 file Holdfast can read.");
+    return fs.readFileSync(p);
+  };
+  const reportText = (r) => `${r.layers} layers, ${r.heightMm} mm tall, about ${r.estimateMin} min, ${r.resinMl ?? "?"} mL. Bottom: ${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s. ${r.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${r.bottomWhy.join("; ")}.`}`;
+  const link_ = (host, id) => `http://${host}/?request=${id}`;
+
+  const handlers = {
+    get_status() {
+      const s = model.snapshot(), j = s.job, c = s.connection, lp = s.lastPrint;
+      const running = j && ["starting", "printing", "paused"].includes(s.phase);
+      const st = {
+        demo: !!s.demo, connection: c.state, phase: s.phase, resinF: F(s.temps.resin), light: s.printer.light === 1,
+        job: running ? { file: j.file, layer: j.layer, total: j.total, progress: j.progress, minutesLeft: j.remainMin ?? null, peel: j.peel ?? null, problem: j.problem ?? null } : null,
+        lastPrint: lp ? { id: lp.id, file: lp.file, ended: lp.how, at: new Date(lp.at).toISOString(), endPhoto: !!lp.photo, verdict: lp.verdict ?? null } : null,
+        vatLock: s.vatLock?.on ? s.vatLock.reason : null,
+        waitingForOwner: (s.requests || []).map((r) => ({ id: r.id, file: r.file })),
+        alerts: (s.alerts || []).slice(0, 3).map((a) => ({ at: new Date(a.at).toISOString(), text: a.text })),
+      };
+      let t;
+      if (c.state !== "online") t = `Holdfast isn't connected to the printer (${c.state}${c.detail ? `: ${c.detail}` : ""}).`;
+      else if (running) t = `${s.phase === "paused" ? "Paused" : "Printing"} ${j.file}: layer ${j.layer ?? 0}${j.total ? ` of ${j.total} (${j.progress ?? 0}%)` : ""}${j.remainMin != null ? `, about ${Math.round(j.remainMin)} min left` : ""}.`;
+      else if (s.phase === "unchecked") t = `The printer says ${lp?.file ?? "the print"} finished. That isn't success: the owner hasn't checked the plate yet. Look at the end photo and ask them "Did it stick?".`;
+      else t = `Idle.${lp ? ` Last print: ${lp.file} (${lp.verdict ?? lp.how}).` : ""}`;
+      if (st.resinF != null) t += ` Resin ${st.resinF} °F.`;
+      if (st.vatLock) t += ` Vat lock on: ${st.vatLock}`;
+      if (st.waitingForOwner.length) t += ` Waiting for the owner to approve: ${st.waitingForOwner.map((r) => r.file).join(", ")}.`;
+      return text(t, st);
+    },
+    async get_camera_image({ light = "auto" }) {
+      if (!link.online) return refuse("The printer isn't connected, so there's no camera right now.");
+      if (!camera.hasFfmpeg) return refuse("The camera needs ffmpeg on the bridge computer.");
+      const before = model.s.printer.light === 1;
+      const setLight = (on) => link.run((s) => s.control("light", "light", "control", { type: 3, status: on ? 1 : 0 })).catch(() => {});
+      const want = light === "on" || (light === "auto" && !before) ? true : light === "off" ? false : before;
+      if (want !== before) { await setLight(want); await sleep(1500); }
+      let jpg;
+      try { jpg = await camera.still({ fresherThan: 0, timeout: 12000 }); }
+      finally { if (light === "auto" && want !== before) await setLight(before); }
+      return { content: [{ type: "image", data: jpg.toString("base64"), mimeType: "image/jpeg" }, { type: "text", text: `${demo()}Live photo, ${new Date().toLocaleTimeString()}.` }] };
+    },
+    async list_files({ where = "library" }) {
+      if (where === "library") {
+        const files = lib.list().map((f) => ({ name: f.name, sizeMb: +(f.size / 1e6).toFixed(1), onPrinter: f.onPrinter, bottomOk: f.report?.bottomOk ?? null, layers: f.report?.layers ?? null }));
+        return text(files.length ? files.map((f) => `${f.name} (${f.sizeMb} MB${f.bottomOk === false ? ", weak bottom" : ""}${f.onPrinter ? ", on the printer" : ""})`).join("; ") : "The library is empty.", { files });
+      }
+      const out = await link.run((s) => listFiles(s, where === "usb" ? "listUdisk" : "listLocal"));
+      return text(`${out.length} file(s) ${where === "usb" ? "on the USB stick" : "on the printer"}.`, { files: out });
+    },
+    check_file({ path: p }) {
+      const r = fileReport(readPp1(p), path.basename(p));
+      return text(reportText(r), r);
+    },
+    add_file({ path: p, name }) {
+      const r = lib.add(name || path.basename(p), readPp1(p));
+      return text(`Added and checked. ${reportText(r)} It isn't on the printer yet; it is sent when the owner approves a start.`, r);
+    },
+    list_prints({ limit = 10 }) {
+      const prints = store.prints(Math.min(50, limit)).map((p) => ({ id: p.id, file: p.file, started: new Date(p.started_at).toISOString(), ended: p.end_state, verdict: p.verdict, layers: p.total_layers }));
+      return text(prints.length ? prints.map((p) => `#${p.id} ${p.file}: ${p.ended ?? "running"}${p.verdict ? `, owner says ${p.verdict}` : ""}`).join("; ") : "No prints yet.", { prints });
+    },
+    get_print_report({ print_id }) {
+      const p = store.print(Number(print_id));
+      if (!p) return refuse(`No print #${print_id}.`);
+      const ls = store.layers(p.id), normal = ls.slice(10).map((l) => Math.abs(l.peel ?? 0)).filter(Boolean).sort((a, b) => a - b);
+      const temps = ls.map((l) => l.resin_c).filter((x) => x != null);
+      const st = { id: p.id, file: p.file, ended: p.end_state, verdict: p.verdict, layers: `${p.last_layer ?? "?"} of ${p.total_layers ?? "?"}`, settings: JSON.parse(p.settings || "null"),
+        peel: normal.length ? { median: normal[normal.length >> 1], max: normal[normal.length - 1] } : null, resinF: temps.length ? { min: F(Math.min(...temps)), max: F(Math.max(...temps)) } : null };
+      const content = [{ type: "text", text: `${demo()}#${p.id} ${p.file}: ${p.end_state ?? "running"}, ${st.layers} layers${p.verdict ? `, owner says ${p.verdict}` : p.end_state === "finished" ? ", not checked by the owner yet" : ""}.${st.peel ? ` Peel median ${st.peel.median}, max ${st.peel.max}.` : ""}${st.resinF ? ` Resin ${st.resinF.min}–${st.resinF.max} °F.` : ""}` }];
+      const photo = p.photo && path.join(config.dataDir, "photos", path.basename(p.photo));
+      if (photo && fs.existsSync(photo)) content.push({ type: "image", data: fs.readFileSync(photo).toString("base64"), mimeType: "image/jpeg" });
+      return { content, structuredContent: st };
+    },
+    async pause_print() {
+      if (!["printing", "starting"].includes(model.s.phase)) return refuse("Nothing is printing, so there's nothing to pause.");
+      const r = await link.run(async (s) => { const taskid = await currentTaskId(s); return s.control("print", "print", "pause", taskid != null ? { taskid } : null); }, { urgent: true });
+      store.event("pause", "Paused by an agent");
+      return text("Paused. Resuming needs the owner.", { state: r.state ?? null });
+    },
+    async set_light({ on }) {
+      await link.run((s) => s.control("light", "light", "control", { type: 3, status: on ? 1 : 0 }));
+      return text(`Light ${on ? "on" : "off"}.`);
+    },
+    request_start({ file, preset = "safe" }, { host }) {
+      const r = requests.create({ file: String(file), preset, by: "agent" });
+      return text(`Asked the owner. Nothing starts until they approve in the Holdfast app: ${link_(host, r.id)}. ${r.detail.warnings.join(" ")} Follow it with get_request.`, { request_id: r.id, status: r.status, approveAt: link_(host, r.id), warnings: r.detail.warnings, checklist: r.detail.checklist });
+    },
+    async get_request({ request_id, wait_seconds = 0 }) {
+      const t0 = Date.now();
+      let r = requests.get(String(request_id));
+      if (!r) return refuse("No such request.");
+      const first = `${r.status}/${r.detail?.step ?? ""}`;
+      while (Date.now() - t0 < Math.min(60, wait_seconds) * 1000 && `${r.status}/${r.detail?.step ?? ""}` === first) { await sleep(1000); r = requests.get(String(request_id)); }
+      const st = { request_id: r.id, file: r.file, status: r.status, step: r.detail?.step ?? null, error: r.detail?.error ?? null };
+      return text(`${r.file}: ${r.status}${st.step ? `, ${st.step}` : ""}${st.error ? ` (${st.error})` : ""}.`, st);
+    },
+    request_resume() { model.alert("agent-ask", "Claude asks you to resume the paused print. Check the vat and plate, then resume on the printer's screen."); return text("Asked the owner to resume on the printer's screen."); },
+    request_stop() { model.alert("agent-ask", "Claude asks you to stop the print. Stop it on the printer's screen, or press Pause in Holdfast first."); return text("Asked the owner to stop it on the printer's screen. If it's urgent, pause_print now."); },
+  };
+
+  /** Handle one POST /mcp body (already parsed). Returns [status, body|null]. */
+  return async function handle(msg, { host, agent }) {
+    const reply = (result) => [200, { jsonrpc: "2.0", id: msg.id, result }];
+    const error = (code, message) => [200, { jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } }];
+    if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return error(-32600, "Invalid request");
+    if (msg.id === undefined) return [202, null];   // notifications (initialized, cancelled) need no answer
+    switch (msg.method) {
+      case "initialize": {
+        const asked = msg.params?.protocolVersion;
+        return reply({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1], capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.0" }, instructions: INSTRUCTIONS });
+      }
+      case "ping": return reply({});
+      case "tools/list": return reply({ tools: TOOLS });
+      case "tools/call": {
+        const name = msg.params?.name, fn = handlers[name];
+        if (!fn) return error(-32602, `Unknown tool: ${name}`);
+        try { return reply(await fn(msg.params?.arguments || {}, { host, agent })); }
+        catch (e) { return reply(refuse(e.message)); }
+      }
+      default: return error(-32601, `Method not found: ${msg.method}`);
+    }
+  };
+}
