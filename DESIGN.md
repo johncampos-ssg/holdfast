@@ -27,13 +27,13 @@ colors:
   offline: "#8a9096"
 typography:
   display:
-    fontFamily: "Big Shoulders Display, Inter, sans-serif"
+    fontFamily: "Big Shoulders, Inter, sans-serif"
     fontSize: "clamp(7.5rem, 15vw, 14rem)"
     fontWeight: 200
     lineHeight: 0.8
     letterSpacing: "-0.01em"
   title:
-    fontFamily: "Big Shoulders Display, Inter, sans-serif"
+    fontFamily: "Big Shoulders, Inter, sans-serif"
     fontSize: "clamp(3.5rem, 7vw, 6rem)"
     fontWeight: 200
     lineHeight: 0.9

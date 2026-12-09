@@ -110,11 +110,14 @@ export function createServer(ctx) {
 
   // ---- connection ----
   route("POST", "/api/v1/connection/release", async (req, res) => {
-    const { minutes } = await jsonBody(req);
-    if (![5, 15, 60].includes(minutes)) return fail(res, 400, "Release for 5, 15 or 60 minutes.");
-    link.releaseFor(minutes); store.event("release", `Let go of the printer for ${minutes} min`); json(res, 200, { until: Date.now() + minutes * 60000 });
+    const { minutes = null } = await jsonBody(req);
+    if (minutes !== null && ![5, 15, 60].includes(minutes)) return fail(res, 400, "Disconnect until you reconnect, or for 5, 15 or 60 minutes.");
+    const until = minutes ? Date.now() + minutes * 60000 : null;
+    link.releaseFor(minutes); store.set("release", { until });   // remembered, so a restart doesn't knock the other app off
+    store.event("release", minutes ? `Disconnected for ${minutes} min` : "Disconnected until reconnected");
+    json(res, 200, { until });
   }, { write: true });
-  route("POST", "/api/v1/connection/return", (req, res) => { link.endRelease(); json(res, 200, { ok: true }); }, { write: true });
+  route("POST", "/api/v1/connection/return", (req, res) => { store.set("release", null); link.endRelease(); json(res, 200, { ok: true }); }, { write: true });
   route("POST", "/api/v1/connection/retry", (req, res) => { link.retryNow(); json(res, 200, { ok: true }); }, { write: true });
   route("POST", "/api/v1/refresh", (req, res) => { link.refreshAll(); json(res, 200, { ok: true }); }, { write: true });
 

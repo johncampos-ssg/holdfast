@@ -28,7 +28,7 @@ export class PrinterLink extends EventEmitter {
   get online() { return this.status.state === "online" && !!this.s && !this.s.m.err; }
 
   async start() {
-    this.freeLock = takeLock(this.o.lockFile, "Another Holdfast bridge or command");
+    if (!this.release) this.freeLock = takeLock(this.o.lockFile, "Another Holdfast bridge or command");
     this.loop().catch((e) => this.log("link loop crashed:", e.message));
   }
   async stop() {
@@ -42,9 +42,11 @@ export class PrinterLink extends EventEmitter {
     let backoff = this.o.minBackoff;
     while (!this.stopped) {
       if (this.release && Date.now() < this.release.until) {
-        this.setStatus("released", "Let go so another app can use the printer", { until: this.release.until });
-        await this.wait(this.release.until - Date.now());
+        const timed = Number.isFinite(this.release.until);
+        this.setStatus("released", timed ? "Disconnected for a while so another app can use the printer" : "Disconnected so another app can use the printer", { until: timed ? this.release.until : null });
+        await this.wait(Math.min(this.release.until - Date.now(), 24 * 3600e3));   // setTimeout can't wait "forever"
         if (this.stopped) break;
+        if (this.release && Date.now() < this.release.until) continue;          // still disconnected
         this.release = null;
         try { this.freeLock = takeLock(this.o.lockFile, "Another Holdfast bridge or command"); }
         catch (e) { this.setStatus("offline", e.message); await this.wait(15000); continue; }
@@ -94,9 +96,12 @@ export class PrinterLink extends EventEmitter {
 
   /** A person says "try again now" (after held / offline). */
   retryNow() { this.held = null; this.kicks = []; this.wake?.(); }
-  /** Let go of the printer for `minutes` so the maker's app can connect; come back by itself. */
+  /**
+   * Let go of the printer so the maker's app can connect. With `minutes`, come back by itself; without, stay
+   * disconnected until a person reconnects (coming back on a timer could knock the other app off mid-job).
+   */
   releaseFor(minutes) {
-    this.release = { until: Date.now() + minutes * 60000 };
+    this.release = { until: minutes ? Date.now() + minutes * 60000 : Infinity };
     this.freeLock?.(); this.freeLock = null;
     try { this.s?.close(); } catch {}
     this.wake?.();

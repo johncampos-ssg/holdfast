@@ -153,6 +153,9 @@ const server = createServer({ model, link, camera, store, lib, requests, push, c
 server.listen(config.port, config.listen, () => log(`Holdfast is listening on http://${config.listen}:${config.port}`));
 // Demo: the demo part is made once (it takes a few seconds) and kept, before connecting.
 if (demoLoop && !lib.get("demo-part.pp1")) lib.add("demo-part.pp1", demoLoop.demoPp1());
+// Still disconnected from before a restart? Stay that way until a person reconnects (or the timer runs out).
+const rel = store.get("release");
+if (rel && (rel.until == null || rel.until > Date.now())) link.release = { until: rel.until ?? Infinity };
 await link.start();
 
 // Demo: keep the fake printer busy, so the app always has something to show.

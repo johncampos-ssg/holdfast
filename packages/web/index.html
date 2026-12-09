@@ -121,16 +121,7 @@
       </section>
     </div>
 
-    <section class="connection" aria-labelledby="h-conn">
-      <h2 id="h-conn">Connection</h2>
-      <p id="conn-detail">Holdfast keeps the one connection the printer allows. Let go of it for a while to use the maker's app or desktop software.</p>
-      <div class="row">
-        <button class="btn btn-quiet" data-release="15" type="button">Let go for 15 min</button>
-        <button class="btn btn-quiet" data-release="60" type="button">Let go for 1 hour</button>
-        <button class="btn btn-quiet" id="reconnect" type="button" hidden>Connect again now</button>
-        <a class="btn btn-quiet" href="/setup" id="change-printer">Change printer</a>
-      </div>
-    </section>
+    <p class="conn-note" id="conn-note" aria-live="polite"></p>
   </section>
 
   <!-- ================= SEND ================= -->
@@ -195,7 +186,7 @@
         </div>
       </li>
     </ol>
-    <p class="setup-foot">The printer allows one app at a time. While Holdfast is connected, the Anycubic app and slicer can't reach it over LAN. When you need them, use <b>Let go</b> on the Now page.</p>
+    <p class="setup-foot">The printer allows one app at a time. While Holdfast is connected, the Anycubic app and slicer can't reach it over LAN. When you need them, use <b>Disconnect</b> at the bottom of the Now page.</p>
   </section>
 
   <!-- ================= PRINTS ================= -->
@@ -230,7 +221,7 @@
 </dialog>
 
 <footer class="foot">
-  <p>Holdfast is free and open source. Not affiliated with or endorsed by Anycubic.</p>
+  <p>Holdfast is free and open source. Not affiliated with or endorsed by Anycubic. <a href="/setup" id="change-printer">Change printer</a></p>
 </footer>
 </body>
 </html>

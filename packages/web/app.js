@@ -55,7 +55,7 @@ const HEAD = {
   idle: "Ready", starting: "Warming up", printing: "Printing", paused: "Paused", unchecked: "Did it stick?", held: "Held",
   dropped: "Nothing on the plate", unsure: "Not sure it held", stopped: "Stopped", error: "Ended with an error",
 };
-const CONN = { setup: "Not set up", starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline", kicked: "In use elsewhere", held: "Waiting for you", released: "Let go" };
+const CONN = { setup: "Not set up", starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline", kicked: "In use elsewhere", held: "Waiting for you", released: "Disconnected" };
 
 function render() {
   if (!S) return;
@@ -72,7 +72,7 @@ function render() {
   else if (c.state === "offline") head = "Can't reach the printer";
   else if (c.state === "kicked") head = "The printer is in use elsewhere";
   else if (c.state === "held") head = "Waiting for you";
-  else if (c.state === "released") head = `Let go of the printer until ${clock(c.until)}`;
+  else if (c.state === "released") head = c.until ? `Disconnected until ${clock(c.until)}` : "Disconnected";
   else if (c.state === "connecting" || c.state === "starting") head = "Connecting to the printer";
   $("#headline").textContent = head;
 
@@ -98,7 +98,7 @@ function render() {
   // notices: problems, alerts, requests in progress
   const n = $("#notice");
   const alert = S.alerts?.[0];
-  if (c.state !== "online" && c.detail) { n.hidden = false; n.textContent = c.detail; }
+  if (!["online", "released", "setup"].includes(c.state) && c.detail) { n.hidden = false; n.textContent = c.detail; }
   else if (j?.problem) { n.hidden = false; n.innerHTML = `<b>The printer reports a problem:</b> ${esc(j.problem)}. Check its screen.`; }
   else if (alert && Date.now() - alert.at < 10 * 60000 && ["bottom-done", "problem", "approved"].includes(alert.kind)) { n.hidden = false; n.textContent = alert.text; }
   else n.hidden = true;
@@ -110,8 +110,7 @@ function render() {
   $("#light").disabled = c.state !== "online";
   $("#light").setAttribute("aria-pressed", String(S.printer.light === 1));
   $("#change-printer").textContent = S.setup?.configured ? "Change printer" : "Set up your printer";
-  $("#reconnect").hidden = !["held", "offline", "released", "kicked"].includes(c.state);
-  $("#reconnect").textContent = c.state === "released" ? "Take the printer back now" : "Connect again now";
+  renderConnNote(running);
 
   // did it stick / vat lock
   $("#verdict").hidden = phase !== "unchecked";
@@ -270,8 +269,28 @@ for (const b of $$("[data-verdict]")) b.addEventListener("click", async () => { 
 $("#retake").addEventListener("click", async (e) => { e.currentTarget.disabled = true; try { await api("/end-photo", {}); $("#endphoto").src = `${$("#endphoto").src.split("?")[0]}?t=${Date.now()}`; } catch (err) { flash(err.message); } e.currentTarget.disabled = false; });
 $("#vat-ok").addEventListener("change", (e) => ($("#vat-done").disabled = !e.currentTarget.checked));
 $("#vat-done").addEventListener("click", async () => { try { await api("/vat/checked", {}); $("#vat-ok").checked = false; } catch (err) { flash(err.message); } });
-for (const b of $$("[data-release]")) b.addEventListener("click", async () => { try { await api("/connection/release", { minutes: Number(b.dataset.release) }); } catch (err) { flash(err.message); } });
-$("#reconnect").addEventListener("click", async () => { try { await api(S?.connection.state === "released" ? "/connection/return" : "/connection/retry", {}); } catch (err) { flash(err.message); } });
+// The connection is one quiet line at the bottom. Disconnecting during a print asks once more, because
+// Holdfast then can't watch or pause it.
+let confirmDisconnect = false;
+function renderConnNote(running) {
+  const c = S.connection, note = $("#conn-note");
+  const btn = (act, label, cls = "") => `<button class="link-btn ${cls}" type="button" data-conn-act="${act}">${label}</button>`;
+  if (c.state !== "online") confirmDisconnect = false;
+  let html;
+  if (c.state === "setup") html = `No printer set up yet. ${btn("setup", "Set up your printer")}`;
+  else if (c.state === "released") html = `Disconnected${c.until ? ` until ${clock(c.until)}` : ""}. Holdfast isn't watching the printer, so the Anycubic app or slicer can use it. ${btn("return", "Reconnect")}`;
+  else if (["held", "offline", "kicked"].includes(c.state)) html = `Holdfast isn't connected right now. ${btn("retry", "Try again now")}`;
+  else if (confirmDisconnect && running) html = `<b>Holdfast will stop watching this print and can't pause it.</b> ${btn("release", "Disconnect anyway", "warn")} ${btn("cancel", "Cancel")}`;
+  else html = `While Holdfast is connected, the Anycubic app and slicer can't reach the printer over LAN. ${btn(running ? "ask" : "release", "Disconnect")}`;
+  if (note.innerHTML !== html) note.innerHTML = html;
+}
+$("#conn-note").addEventListener("click", async (e) => {
+  const act = e.target.closest("[data-conn-act]")?.dataset.connAct; if (!act) return;
+  if (act === "setup") return show("setup");
+  if (act === "ask" || act === "cancel") { confirmDisconnect = act === "ask"; return render(); }
+  confirmDisconnect = false;
+  try { await api({ release: "/connection/release", return: "/connection/return", retry: "/connection/retry" }[act], {}); } catch (err) { flash(err.message); }
+});
 
 $("#change-printer").addEventListener("click", (e) => { e.preventDefault(); show("setup"); });
 

@@ -70,3 +70,16 @@ test("a checked printer is used, connected, and remembered after a restart", asy
   await until(async () => (await get("/api/v1/health")).connection === "online", 15000, "online after restart");
   assert.equal(fake.printer.published.filter((x) => x.type === "print" && x.action === "start").length, 0, "setup never starts anything");
 });
+
+test("Disconnect lets go until a person reconnects, even across a restart", async () => {
+  assert.equal((await post("/api/v1/connection/release", {})).status, 200);
+  await until(async () => (await get("/api/v1/health")).connection === "released" && fake.clients() === 0, 8000, "released");
+  assert.equal((await get("/api/v1/state")).connection.until, null, "no timer: it never comes back by itself");
+  await stopBridge();
+  startBridge();
+  await until(async () => (await get("/api/v1/health")).connection === "released", 15000, "still released after restart");
+  await sleep(1500);
+  assert.equal(fake.clients(), 0, "a restart doesn't knock another app off");
+  assert.equal((await post("/api/v1/connection/return", {})).status, 200);
+  await until(async () => (await get("/api/v1/health")).connection === "online", 15000, "online after Reconnect");
+});

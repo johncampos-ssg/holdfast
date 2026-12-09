@@ -128,9 +128,7 @@ body[data-conn="offline"] .headline::before, body[data-conn="kicked"] .headline:
   position: absolute; left: 0; top: 0; right: 0; padding: 14px 18px 30px; font-size: 12px; color: var(--on-device-muted); pointer-events: none;
   background: linear-gradient(to bottom, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0)); text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
 }
-.live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d3d; margin-right: 6px; transform: translateY(-1px); animation: live 1.6s ease-in-out infinite; }
-@keyframes live { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+.live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d3d; margin-right: 6px; transform: translateY(-1px); }
 .slab-caption b { color: var(--on-device); font-weight: 500; }
 @media (prefers-reduced-transparency: reduce) { .seg, .chip { backdrop-filter: none; background: #2a2b2e; } }
 
@@ -203,9 +201,17 @@ body[data-phase="unchecked"] .stage { grid-template-columns: minmax(0, 4fr) minm
 .chart canvas { width: 100%; height: 100%; display: block; }
 .tip { position: absolute; top: 0; pointer-events: none; background: var(--ink); color: var(--paper); font-size: 12px; padding: 5px 8px; border-radius: 6px; white-space: nowrap; transform: translateX(-50%); }
 
-.connection { padding: 28px 0 8px; }
-.connection h2 { font-size: 15px; font-weight: 600; }
-.connection p { color: var(--muted); margin-top: 6px; max-width: 62ch; }
+/* the connection: one quiet line at the bottom, not a section */
+.conn-note { margin-top: 28px; color: var(--muted); font-size: 13px; max-width: 72ch; }
+.conn-note b { color: var(--ink); font-weight: 500; }
+.link-btn {
+  appearance: none; border: 0; background: none; padding: 6px 0; margin-left: 4px; font: inherit; font-weight: 500; color: var(--ink);
+  text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer;
+}
+.link-btn:hover { text-decoration-color: currentColor; }
+.link-btn.warn { color: var(--failed); }
+.foot a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--line); margin-left: 4px; }
+.foot a:hover { color: var(--ink); text-decoration-color: currentColor; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 
 /* ---------- send ---------- */
@@ -266,9 +272,9 @@ legend { font-weight: 600; font-size: 14px; margin-bottom: 8px; padding: 0; }
 .foot { padding: 32px var(--gap) 48px; color: var(--muted); font-size: 12.5px; max-width: 1320px; margin: 0 auto; }
 
 /* ---------- setup ---------- */
-.setup-current { margin-top: 18px; max-width: 58ch; padding-left: 14px; border-left: 3px solid var(--line); color: var(--muted); }
+.setup-current { margin-top: 14px; max-width: 58ch; color: var(--muted); }
 .setup-current b { color: var(--ink); font-weight: 500; }
-body[data-demo="1"] .setup-current { border-left-color: var(--paused); }
+body[data-demo="1"] .setup-current b:first-child { color: var(--paused); }
 .steps { list-style: none; padding: 0; margin-top: 36px; max-width: 760px; border-top: 1px solid var(--line); }
 .steps > li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 12px; padding: 26px 0 28px; border-bottom: 1px solid var(--line); }
 .step-n { font-family: var(--display); font-weight: 200; font-size: 64px; line-height: 0.8; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -283,8 +289,9 @@ body[data-demo="1"] .setup-current { border-left-color: var(--paused); }
   width: min(100%, 15ch); border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--paper); color: var(--ink);
 }
 .setup-row input:focus { outline: 2px solid var(--ink); outline-offset: 1px; border-color: var(--ink); }
-.found { margin-top: 16px; padding-left: 14px; border-left: 3px solid var(--held); }
+.found { margin-top: 16px; }
 .found-text { font-weight: 600; }
+.found-text::before { content: ""; display: inline-block; width: 10px; height: 10px; background: var(--held); margin-right: 10px; vertical-align: 0.05em; }
 .found .btn { margin-top: 14px; }
 .setup-foot { margin-top: 22px; max-width: 62ch; color: var(--muted); font-size: 13.5px; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
