@@ -21,6 +21,7 @@ import { Camera } from "./camera.mjs";
 import { Library, Requests } from "./send.mjs";
 import { vapidKeys, pushAll } from "./push.mjs";
 import { createServer, isPrivateCaller } from "./server.mjs";
+import { Timelapse } from "./timelapse.mjs";
 
 const { values: a } = parseArgs({ options: {
   demo: { type: "boolean" }, printer: { type: "string" }, listen: { type: "string" }, port: { type: "string" },
@@ -80,6 +81,7 @@ link.on("message", (msg) => model.onMessage(msg));
 link.on("dropped", (why) => log("printer dropped the connection:", why));
 const camera = new Camera({ link, model, ip, port: cameraPort, log });
 const lib = new Library(config.dataDir, store, model);
+const timelapse = new Timelapse({ dir: config.dataDir, camera, model, store, log, buildDelayMs: config.demo ? 15000 : envMs("HOLDFAST_TIMELAPSE_DELAY_MS") ?? 60000 });
 const requests = new Requests(store, model, link, lib, { log, watchMs: Number(process.env.HOLDFAST_START_WATCH_MS) || undefined });
 const keys = vapidKeys(store);
 const push = { publicKey: keys.publicKey, send: (p) => pushAll(store, p, { subject: config.pushSubject, log }) };
@@ -112,7 +114,7 @@ model.on("finished", async ({ printId, file }) => {
 const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you" };
 model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KINDS[al.kind], body: al.text, tag: al.kind, url: "/" }); });
 
-const server = createServer({ model, link, camera, store, lib, requests, push, config, log, endPhoto });
+const server = createServer({ model, link, camera, store, lib, requests, push, config, log, endPhoto, timelapse });
 server.listen(config.port, config.listen, () => log(`Holdfast is listening on http://${config.listen}:${config.port}`));
 // Demo: the demo part is made once (it takes a few seconds) and kept, before connecting.
 if (demoLoop && !lib.get("demo-part.pp1")) lib.add("demo-part.pp1", demoLoop.demoPp1());

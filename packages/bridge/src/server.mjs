@@ -5,6 +5,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sendFileWithRanges } from "./timelapse.mjs";
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -155,6 +156,11 @@ export function createServer(ctx) {
     const f = pr?.photo && path.join(config.dataDir, "photos", path.basename(pr.photo));
     if (!f || !fs.existsSync(f)) return fail(res, 404, "No photo.");
     res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" }); fs.createReadStream(f).pipe(res);
+  });
+  route("GET", "/api/v1/prints/:id/timelapse.mp4", (req, res, p) => {
+    const id = Number(p.id);
+    if (!ctx.timelapse?.has(id)) return fail(res, 404, "No time-lapse for this print yet.");
+    sendFileWithRanges(req, res, ctx.timelapse.file(id), "video/mp4");
   });
   route("POST", "/api/v1/verdict", async (req, res) => {
     const { verdict } = await jsonBody(req);

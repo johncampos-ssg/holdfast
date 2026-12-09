@@ -122,6 +122,12 @@ function render() {
 function renderSlab(running, pct) {
   const j = S.job, last = S.lastPrint, phase = S.phase;
   const photo = last?.photo && last?.id && !running;
+  const replay = last?.timelapse && last?.id && !running;
+  $('.seg [data-view="replay"]').hidden = !replay;
+  if (!replay && view === "replay") setView("3d");
+  const rv = $("#replay");
+  if (replay && view === "replay") { rv.hidden = false; const want = `/api/v1/prints/${last.id}/timelapse.mp4?f=${encodeURIComponent(last.timelapse)}`; if (!rv.src.endsWith(want)) { rv.src = want; rv.poster = last.photo ? `/api/v1/prints/${last.id}/photo.jpg` : ""; rv.play().catch(() => {}); } }
+  else if (!rv.hidden) { rv.pause(); rv.hidden = true; }
   $('.seg [data-view="photo"]').hidden = !photo;
   // When a print ends, open on the end photo once: it is what answers "Did it stick?".
   if (photo && phase === "unchecked" && shownPhotoFor !== last.photo) { shownPhotoFor = last.photo; setView("photo"); }
@@ -131,7 +137,8 @@ function renderSlab(running, pct) {
   else ep.hidden = true;
   const file = running ? j.file : last?.file;
   const cap = $("#slab-caption");
-  if (view === "cam") cap.innerHTML = S.camera.available ? `<b>Camera</b> ${S.camera.live ? "live, about 3 pictures a second" : "starting"}` : esc(S.camera.detail);
+  if (view === "cam") cap.innerHTML = S.camera.available ? `<b>Live camera</b> ${S.camera.live ? "about 3 pictures a second" : "starting"}` : esc(S.camera.detail);
+  else if (view === "replay") cap.innerHTML = `<b>Time-lapse</b> of ${esc(last?.file ?? "the last print")}`;
   else if (!ep.hidden) cap.innerHTML = `<b>End photo</b> taken with the light on, plate raised`;
   else cap.innerHTML = file ? `<b>${esc(file)}</b> ${running ? `layer ${j.layer ?? 0}${j.total ? ` of ${j.total}` : ""}` : ""}${sceneModelFor === file ? "" : sceneModelFor === false ? " (no 3D model for this file)" : ""}` : "The build plate, parked";
   if (!scene) return;
@@ -214,6 +221,8 @@ function renderFacts() {
     row("Vat film", P.film?.times != null ? `Used ${P.film.times} times <small>${P.film.layers?.toLocaleString() ?? "?"} layers</small>` : null),
     row("Screen use", P.usage?.screen != null ? `${P.usage.screen} <small>(unit unknown)</small>` : null),
     row("UV light use", P.usage?.uv != null ? `${P.usage.uv} <small>(unit unknown)</small>` : null),
+    row("Time-lapse", S.timelapse?.frames ? `Recording <small>${S.timelapse.frames} frames so far</small>` : S.lastPrint?.timelapse ? "Ready for the last print <small>(Replay)</small>" : "Starts with the next print"),
+    row("Printer's videos", P.videos ? `${P.videos.count} on the printer <small>${mb(P.videos.bytes)}. Delete old ones on its screen</small>` : null),
     row("Firmware", P.firmware ? esc(P.firmware) : null),
     row("Camera", S.camera.available ? (S.camera.live ? `Live <small>${S.camera.viewers} watching</small>` : "Ready") : esc(S.camera.detail)),
   ].join("");
@@ -354,7 +363,8 @@ async function loadHistory() {
     const label = word[p.verdict] || (p.end_state === "finished" ? "Not checked" : p.end_state === "stopped" ? "Stopped" : p.end_state === "error" ? "Error" : "Printing");
     return `<li class="hist-item">
       ${p.photo ? `<img class="hist-thumb" src="/api/v1/prints/${p.id}/photo.jpg" alt="End photo of ${esc(p.file)}" loading="lazy">` : `<div class="hist-thumb" aria-hidden="true"></div>`}
-      <div><p class="hist-name">${esc(p.file)}</p><p class="hist-meta">${day(p.started_at)}, ${clock(p.started_at)}${p.ended_at ? ` to ${clock(p.ended_at)}` : ""}. ${p.last_layer ?? 0}${p.total_layers ? ` of ${p.total_layers}` : ""} layers.</p></div>
+      <div><p class="hist-name">${esc(p.file)}</p><p class="hist-meta">${day(p.started_at)}, ${clock(p.started_at)}${p.ended_at ? ` to ${clock(p.ended_at)}` : ""}. ${p.last_layer ?? 0}${p.total_layers ? ` of ${p.total_layers}` : ""} layers.</p>
+        ${p.timelapse ? `<video class="hist-video" src="/api/v1/prints/${p.id}/timelapse.mp4" ${p.photo ? `poster="/api/v1/prints/${p.id}/photo.jpg"` : ""} playsinline controls preload="none"></video>` : ""}</div>
       <span class="badge ${esc(st)}">${esc(label)}</span>
     </li>`;
   }).join("");

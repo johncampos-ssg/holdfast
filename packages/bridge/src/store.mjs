@@ -18,6 +18,7 @@ export function openStore(dir) {
     CREATE TABLE IF NOT EXISTS events (at INTEGER, kind TEXT, text TEXT);
     CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
   `);
+  try { db.exec("ALTER TABLE prints ADD COLUMN timelapse TEXT"); } catch {}   // added after the first version
   const q = (sql) => db.prepare(sql);
   const s = {
     db,

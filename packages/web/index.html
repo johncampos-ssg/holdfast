@@ -56,12 +56,14 @@
         <div class="slab-view" id="view3d"><canvas id="scene" aria-label="3D view of the printer and the part"></canvas></div>
         <img class="slab-view slab-cam" id="cam" alt="Live camera inside the printer" hidden>
         <img class="slab-view slab-photo" id="endphoto" alt="End photo: the raised build plate" hidden>
+        <video class="slab-view slab-photo" id="replay" playsinline muted loop controls preload="none" hidden></video>
         <div class="slab-empty" id="cam-empty" hidden></div>
         <div class="slab-controls">
           <div class="seg" role="tablist" aria-label="View">
             <button role="tab" aria-selected="true" data-view="3d" type="button">3D</button>
-            <button role="tab" aria-selected="false" data-view="cam" type="button">Camera</button>
-            <button role="tab" aria-selected="false" data-view="photo" type="button" hidden>End photo</button>
+            <button role="tab" aria-selected="false" data-view="cam" type="button">Live</button>
+            <button role="tab" aria-selected="false" data-view="photo" type="button" hidden>Photo</button>
+            <button role="tab" aria-selected="false" data-view="replay" type="button" hidden>Replay</button>
           </div>
           <button class="chip" id="light" type="button" aria-pressed="false" disabled>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5a5 5 0 0 0-3 9v2h6v-2a5 5 0 0 0-3-9Zm-2 13h4v1.5H8z"/></svg><span>Light</span>

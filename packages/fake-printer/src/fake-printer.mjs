@@ -39,6 +39,8 @@ const freshState = () => ({
   light: 0, resinTemp: 33.1, resinTarget: 0, signal: 49, freeSpace: 7.8e9, totalSpace: 8.4e9,
   film: { times: 3, layers: 1131 },
   job: null,                        // the running print (demo mode), see runPrint()
+  // The printer's own time-lapses, in the shape firmware 5.0.7.5 reports (list only; they can't be downloaded).
+  videos: [1, 2, 3].map((i) => ({ filename: `timelapse-${i}.mp4`, createTime: 1796000000 + i * 86400, duration: 40 + i, fileSize: 180e6 + i * 1e7, fileKey: `fake-${i}` })),
   capture: false,                   // a client holds startCapture
 });
 
@@ -155,7 +157,7 @@ export async function startFakePrinter({ host = "127.0.0.1", httpPort = 0, mqttP
       if (printer.listFails) return report(sub, { ...base, state: "failed", code: 500, data: null });
       if (!msg.data?.path) return;   // the real printer stays silent without a folder
       const records = msg.action === "listLocal" ? [...printer.files].map(([filename, b]) => ({ filename, size: b.length, is_dir: false, timestamp: 1 }))
-        : msg.action === "listUdisk" ? printer.udisk : [];
+        : msg.action === "listUdisk" ? printer.udisk : msg.action === "listVideo" ? printer.videos : [];
       return report(sub, { ...base, state: "done", code: 200, data: { list_mode: 0, records } });
     }
     if (k === "print/start") {

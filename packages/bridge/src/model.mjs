@@ -64,6 +64,12 @@ export class Model extends EventEmitter {
       case "releaseFilm": if (d.times != null) P.film = { ...P.film, times: d.times, layers: d.layers }; break;
       case "autoOperation": if (Array.isArray(d.currentStatus)) this.s.options = d.currentStatus.filter((o) => o.support).map((o) => ({ name: o.name, on: !!o.status, editable: !!o.editable })); break;
       case "properties": this.onProps(d); break;
+      case "file":
+        if (msg.action === "listVideo" && Array.isArray(d.records)) {
+          const v = d.records.filter((r) => !r.is_dir);
+          P.videos = { count: v.length, bytes: v.reduce((a, r) => a + (Number(r.fileSize ?? r.size) || 0), 0) };
+        }
+        break;
       case "print": this.onPrint(msg); break;
       case "video":
         if (msg.msg && /push ended/i.test(msg.msg)) this.setCamera({ live: false });

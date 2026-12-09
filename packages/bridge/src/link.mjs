@@ -59,6 +59,7 @@ export class PrinterLink extends EventEmitter {
         this.setStatus("online");
         this.s.m.listeners.add((topic, msg) => this.emit("message", msg, topic));
         queryAll(this.s);
+        this.s.send("file", "file", "listVideo", { path: "/" });   // the printer's own time-lapses (list only)
         if (this.cameraWanted) this.s.send("video", "video", "startCapture");
         const refresh = setInterval(() => { if (this.online) this.refresh(); }, this.o.refreshMs);
         await new Promise((r) => { if (this.s.m.err) return r(); this.s.m.closeListeners.add(r); });
