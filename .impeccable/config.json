@@ -24,6 +24,15 @@
         "value": "inter",
         "createdAt": "2026-12-09T21:30:53.802Z",
         "reason": "agent: Inter is the documented body face in DESIGN.md; the thin Big Shoulders display carries the identity"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "packages/web/index.html"
+        ],
+        "createdAt": "2026-12-09T21:32:21.363Z",
+        "reason": "agent: only hits are .verdict and .panel; app.css pads both by var(--gap) on bordered sides; the static scan reads HTML without that CSS"
       }
     ]
   }
