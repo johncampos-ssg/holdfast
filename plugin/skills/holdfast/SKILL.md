@@ -12,13 +12,9 @@ come from the `holdfast` MCP server.
 
 ## Connecting (first time)
 
-If a tool says Claude isn't connected:
-1. Ask the owner for the address on Holdfast's **Connect Claude** page (bottom of the app), like `192.168.1.50:7100`.
-2. Call `connect_holdfast` with it. Show the owner the code it returns, and ask them to press **Allow** next to the
-   same code in Holdfast.
-3. Call `connect_holdfast` again (no address) to finish. It waits up to a minute; call again if it's still waiting.
-
-Never ask the owner for a key or password. If a key is removed in the app, connect the same way again.
+If a tool says you aren't connected, ask the owner to open Holdfast's **Setup** page, press **Make my prompt** in step 2,
+and paste the prompt to you. Call `connect_holdfast` with the address and key in it. If a key is removed in the app,
+connect the same way with a new prompt.
 
 ## The rules that matter
 

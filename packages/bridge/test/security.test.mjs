@@ -108,29 +108,12 @@ test("DNS rebinding: a website's own name pointed at the bridge is refused", asy
   assert.equal((await req("/api/v1/state", { headers: { Host: `127.0.0.1:${port}` } })).status, 200);
 });
 
-test("a faked Origin isn't a person: person-only actions need the owner PIN session", async () => {
-  const forged = { Origin: base, Host: `127.0.0.1:${port}`, "Content-Type": "application/json" };
-  const r = await req("/api/v1/verdict", { method: "POST", headers: forged, body: JSON.stringify({ verdict: "held" }) });
-  assert.equal(r.status, 401);
-  assert.equal(JSON.parse(r.body).code, "owner");
-  assert.equal((await req("/api/v1/agents", { method: "POST", headers: forged, body: "{}" })).status, 401, "no keys without the owner");
-  // Set the PIN once, then a bearer header on a person route is refused even with the cookie.
-  // Choosing the first PIN needs the setup code shown only in the bridge's own log: a program on the network can't.
-  assert.equal((await req("/api/v1/owner/pin", { method: "POST", headers: forged, body: JSON.stringify({ pin: "9999" }) })).status, 400);
-  const code = logs.match(/setup code: (\S+)/)[1];
-  const set = await req("/api/v1/owner/pin", { method: "POST", headers: forged, body: JSON.stringify({ pin: "1357", code }) });
-  const cookie = set.headers["set-cookie"][0].split(";")[0];
-  assert.match(set.headers["set-cookie"][0], /HttpOnly; SameSite=Strict/);
-  assert.equal((await req("/api/v1/owner/pin", { method: "POST", headers: forged, body: JSON.stringify({ pin: "2468", code }) })).status, 400, "the PIN can't be replaced by whoever asks next");
-  assert.equal((await req("/api/v1/agents", { method: "POST", headers: { ...forged, Cookie: cookie, Authorization: "Bearer hf_xxxxxxxxxxxxxxxxxxxxxxxx" }, body: "{}" })).status, 403);
-  assert.equal((await req("/api/v1/agents", { method: "POST", headers: { ...forged, Cookie: cookie }, body: "{}" })).status, 200);
-});
-
-test("PIN guessing slows down after five wrong tries", async () => {
-  const h = { Origin: base, "Content-Type": "application/json" };
-  for (let i = 0; i < 5; i++) await req("/api/v1/owner/unlock", { method: "POST", headers: h, body: JSON.stringify({ pin: "0000" }) });
-  const r = await req("/api/v1/owner/unlock", { method: "POST", headers: h, body: JSON.stringify({ pin: "1357" }) });
-  assert.match(JSON.parse(r.body).error, /Wait/, "even the right PIN waits during the lockout");
+test("agent keys can't do a person's actions, and other websites can't either", async () => {
+  const h = { Host: `127.0.0.1:${port}`, "Content-Type": "application/json" };
+  assert.equal((await req("/api/v1/verdict", { method: "POST", headers: h, body: JSON.stringify({ verdict: "held" }) })).status, 403, "no Origin: refused");
+  assert.equal((await req("/api/v1/verdict", { method: "POST", headers: { ...h, Origin: "http://evil.example" }, body: JSON.stringify({ verdict: "held" }) })).status, 403);
+  assert.equal((await req("/api/v1/agents", { method: "POST", headers: { ...h, Origin: base, Authorization: "Bearer hf_xxxxxxxxxxxxxxxxxxxxxxxx" }, body: "{}" })).status, 403, "a bearer key never makes keys");
+  assert.equal((await req("/api/v1/agents", { method: "POST", headers: { ...h, Origin: base }, body: "{}" })).status, 200, "the app itself can");
 });
 
 test("no path tricks: encoded slashes and bad encodings get nothing", async () => {
@@ -139,8 +122,7 @@ test("no path tricks: encoded slashes and bad encodings get nothing", async () =
   assert.equal((await req("/%ZZ")).status, 400);
 });
 
-test("other websites can't raise pairing prompts, and push only goes to browser push services", async () => {
-  assert.equal((await req("/api/v1/pair", { method: "POST", headers: { Origin: "http://evil.example", "Content-Type": "text/plain" }, body: "{}" })).status, 403);
+test("push only goes to browser push services", async () => {
   const sub = { endpoint: "https://192.168.1.50/push", keys: { p256dh: "x", auth: "y" } };
   assert.equal((await req("/api/v1/push/subscribe", { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ subscription: sub }) })).status, 400);
 });

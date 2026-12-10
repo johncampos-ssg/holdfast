@@ -12,50 +12,11 @@ const day = (t) => new Date(t).toLocaleDateString([], { month: "short", day: "nu
 const mb = (b) => (b == null ? "–" : b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-async function api(path, body, { method, retried } = {}) {
+async function api(path, body, { method } = {}) {
   const res = await fetch(`/api/v1${path}`, { method: method || (body !== undefined ? "POST" : "GET"), headers: body !== undefined ? { "Content-Type": "application/json" } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
   const j = await res.json().catch(() => ({}));
-  // Person-only actions need the owner PIN once on this device: ask for it, then do what was asked.
-  if (res.status === 401 && j.code === "owner" && !retried) { await askPin(j.pinSet); return api(path, body, { method, retried: true }); }
   if (!res.ok) throw new Error(j.error || `Something went wrong (HTTP ${res.status}).`);
   return j;
-}
-
-// ---------------- the owner PIN ----------------
-let pinAsk = null;   // one PIN prompt at a time; a second action waits for the same one
-function askPin(pinSet) {
-  if (pinAsk) return pinAsk;
-  const dlg = $("#pin-dlg"), err = $("#pin-error"), form = $("#pin-form"), ok = $("#pin-ok");
-  $("#pin-h").textContent = pinSet ? "Enter your owner PIN" : "Choose an owner PIN";
-  $("#pin-why").textContent = pinSet
-    ? "Starting prints, answering \"Did it stick?\" and changing settings need the owner's PIN, once on each device. Claude never gets it."
-    : "Pick 4 to 8 digits. You'll type it once on each phone or computer you use. It keeps other programs on your network, Claude included, from starting prints. Pause never needs it.";
-  $("#pin-2-wrap").hidden = pinSet; for (const id of ["#pin-1", "#pin-2", "#pin-code"]) $(id).value = "";
-  err.hidden = true; ok.disabled = false;
-  dlg.returnValue = "";   // showModal() keeps the last close value; Escape must count as cancel
-  dlg.showModal(); $("#pin-1").focus();
-  pinAsk = new Promise((resolve, reject) => {
-    const say = (t) => { err.hidden = false; err.textContent = t; };
-    const onSubmit = async (e) => {
-      if (e.submitter?.value === "cancel") return;   // the dialog closes; onClose rejects
-      e.preventDefault();
-      const pin = $("#pin-1").value.trim(), code = $("#pin-code").value.trim().toUpperCase();
-      if (!/^\d{4,8}$/.test(pin)) return say("Use 4 to 8 digits.");
-      if (!pinSet && pin !== $("#pin-2").value.trim()) return say("The two PINs don't match.");
-      if (!pinSet && !code) return say("Type the setup code shown where Holdfast was started.");
-      ok.disabled = true;
-      try {
-        const r = await fetch(`/api/v1/owner/${pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin, code }) });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) { ok.disabled = false; return say(j.error || "That didn't work."); }
-        done(); dlg.close("ok"); resolve();
-      } catch { ok.disabled = false; say("Can't reach Holdfast."); }
-    };
-    const onClose = () => { if (dlg.returnValue !== "ok") { done(); reject(new Error("Cancelled: that needs the owner PIN.")); } };
-    const done = () => { form.onsubmit = null; dlg.onclose = null; pinAsk = null; };
-    form.onsubmit = onSubmit; dlg.onclose = onClose;
-  });
-  return pinAsk;
 }
 
 let S = null;            // latest snapshot
@@ -63,19 +24,14 @@ let peel = [], tempHistory = [];
 let scene = null, sceneModelFor = null, view = "3d";
 
 // ---------------- routing ----------------
-const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/setup": "setup", "/claude": "claude" };
+const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/setup": "setup" };
 function show(tab, push = true) {
-  for (const v of ["now", "send", "prints", "setup", "claude"]) $(`#view-${v}`).hidden = v !== tab;
+  for (const v of ["now", "send", "prints", "setup"]) $(`#view-${v}`).hidden = v !== tab;
   for (const a of $$(".tabs a")) a.toggleAttribute("aria-current", a.dataset.tab === tab), a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : 0;
   if (push) history.pushState(null, "", Object.keys(TABS).find((k) => TABS[k] === tab));
   if (tab === "send") loadLibrary();
   if (tab === "prints") loadHistory();
   if (tab === "setup") openSetup();
-  if (tab === "claude") {
-    $("#agent-key").hidden = true; loadAgents();
-    $("#plugin-cmd").textContent = `/plugin marketplace add ${S?.pluginSource || "<where you got Holdfast>"}\n/plugin install holdfast@holdfast`;
-    $("#say-connect").textContent = `“Connect to Holdfast at ${location.host}”`;
-  }
   if (tab === "now") { requestAnimationFrame(() => { scene?.resize(); drawCharts(); }); setCamera(view === "cam"); } else setCamera(false);
 }
 for (const a of $$(".tabs a")) a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.tab); });
@@ -159,14 +115,8 @@ function render() {
   pause.textContent = phase === "paused" ? "Paused" : "Pause";
   $("#light").disabled = c.state !== "online";
   $("#light").setAttribute("aria-pressed", String(S.printer.light === 1));
-  $("#change-printer").textContent = S.setup?.configured ? "Change printer" : "Set up your printer";
+  $("#change-printer").textContent = "Setup";
   renderConnNote(running);
-  // Claude asking to connect: shown on every page, because the person is usually looking at Claude, not at Now.
-  const pb = $("#pairbar"), pr = S.pairing?.[0];
-  const pbHtml = pr ? `<b>${esc(pr.label)}</b> wants to connect to Holdfast. Code <span class="pair-code">${esc(pr.code)}</span>. Allow it only if Claude shows the same code.
-    <span class="row-actions"><button class="btn" type="button" data-pair="${esc(pr.id)}" data-allow="1">Allow</button><button class="btn btn-quiet" type="button" data-pair="${esc(pr.id)}">Deny</button></span>` : "";
-  if (pb.innerHTML !== pbHtml) pb.innerHTML = pbHtml;
-  pb.hidden = !pr;
 
   // did it stick / vat lock
   $("#verdict").hidden = phase !== "unchecked";
@@ -353,45 +303,37 @@ $("#change-printer").addEventListener("click", (e) => { e.preventDefault(); show
 
 // ---------------- setup ----------------
 let sentToSetup = false;
-// What the page says above the steps depends on what Holdfast is connected to right now.
+// Setup is two steps: the printer's IP address, then a prompt to give to your agent.
 function renderSetupIntro() {
   const cur = $("#setup-current"), st = S?.setup, online = S?.connection.state === "online";
-  if (!st) { cur.hidden = true; return; }
-  if (S.demo) {
-    $("#setup-h").textContent = "Connect your printer";
-    cur.innerHTML = "<b>This is a preview of setup.</b> The demo is already connected to its pretend printer, which is why the top of the page says Connected. Checking here asks the pretend printer, never the address you type, and nothing is saved.";
-  } else if (st.configured) {
-    $("#setup-h").textContent = "Change printer";
-    cur.innerHTML = `${online ? "Connected now to" : "Set up now:"} <b>${esc(st.model || "your printer")}</b> at <b>${esc(st.address)}</b>. Checking another address leaves this connection alone; only <b>Use this printer</b> switches.`;
-  } else { $("#setup-h").textContent = "Connect your printer"; cur.hidden = true; return; }
+  if (S?.demo) cur.innerHTML = "<b>This is the demo.</b> It's connected to a pretend printer; Connect here only checks the pretend one and saves nothing.";
+  else if (st?.configured) cur.innerHTML = `${online ? "Connected to" : "Set up for"} <b>${esc(st.model || "Anycubic Photon P1")}</b> at <b>${esc(st.address)}</b>.`;
+  else { cur.hidden = true; return; }
   cur.hidden = false;
 }
 function openSetup() {
   renderSetupIntro();
   const ip = $("#setup-ip");
   if (!ip.value && S?.setup?.address) ip.value = S.setup.address;
-  $("#setup-found").hidden = true; $("#setup-error").hidden = true;
+  $("#setup-found").hidden = true; $("#setup-error").hidden = true; $("#agent-key").hidden = true;
+  loadAgents();
 }
 function setupError(text) { const e = $("#setup-error"); e.textContent = text; e.hidden = !text; }
 $("#setup-ip").addEventListener("input", () => { $("#setup-found").hidden = true; setupError(""); });
+// One button: check the printer, then use it.
 $("#setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const btn = $("#setup-check"), address = $("#setup-ip").value.trim();
-  $("#setup-found").hidden = true; setupError("");
-  if (!address) return setupError("Type the printer's address first.");
-  btn.disabled = true; btn.textContent = "Checking";
+  const btn = $("#setup-check"), address = $("#setup-ip").value.trim(), found = $("#setup-found");
+  found.hidden = true; setupError("");
+  if (!address) return setupError("Type the printer's IP address first.");
+  btn.disabled = true; btn.textContent = "Connecting";
   try {
     const r = await api("/setup/check", { address });
     if (!r.ok) setupError(r.text);
-    else { $("#setup-found-text").textContent = r.text; $("#setup-use").hidden = !!r.demo; $("#setup-found").hidden = false; }
+    else if (r.demo) { found.textContent = r.text; found.hidden = false; }
+    else { await api("/setup/printer", { address }); found.textContent = `Connected to ${r.model}.`; found.hidden = false; }
   } catch (err) { setupError(err.message); }
-  btn.disabled = false; btn.textContent = "Check";
-});
-$("#setup-use").addEventListener("click", async (e) => {
-  const btn = e.currentTarget; btn.disabled = true;
-  try { await api("/setup/printer", { address: $("#setup-ip").value.trim() }); show("now"); }
-  catch (err) { setupError(err.message); }
-  btn.disabled = false;
+  btn.disabled = false; btn.textContent = "Connect";
 });
 
 // ---------------- send ----------------
@@ -549,36 +491,40 @@ async function setupPush() {
 
 $("#notice").addEventListener("click", (e) => { const id = e.target.closest("[data-review]")?.dataset.review; if (id) reviewRequest(id); });
 
-// ---------------- connect Claude ----------------
-$("#connect-claude").addEventListener("click", (e) => { e.preventDefault(); show("claude"); });
+// ---------------- step 2: the prompt for your agent ----------------
+// One prompt for any assistant that can use MCP tools (Claude, ChatGPT, Gemini...). It carries its own key.
+const agentPrompt = (url, key) => `Connect to my 3D printer through Holdfast.
+
+Holdfast is an MCP server (Streamable HTTP):
+  URL: ${url}/mcp
+  Header: Authorization: Bearer ${key}
+
+Add it to your MCP servers as "holdfast" (in Claude Code: claude mcp add --transport http holdfast ${url}/mcp --header "Authorization: Bearer ${key}"). Then call get_status and tell me what my printer is doing.
+
+You can check the printer, take camera photos, pause, switch the light and ask to start a print. I approve every start in the Holdfast app.`;
 async function loadAgents() {
   let list = [];
   try { list = await api("/agents"); } catch {}
-  $("#agents").innerHTML = list.map((a) => `<li><span><b>${esc(a.label)}</b> <small>made ${day(a.createdAt)}${a.lastUsed ? `, last used ${day(a.lastUsed)} ${clock(a.lastUsed)}` : ", not used yet"}</small></span>
+  $("#agents").innerHTML = list.map((a) => `<li><span><b>${esc(a.label)}</b> <small>${a.lastUsed ? `last used ${day(a.lastUsed)} ${clock(a.lastUsed)}` : "not used yet"}</small></span>
     <button class="link-btn" type="button" data-remove-agent="${esc(a.id)}">Remove</button></li>`).join("");
   $("#agents-wrap").hidden = !list.length;
 }
-$("#agent-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
+$("#agent-make").addEventListener("click", async () => {
   try {
-    const { token, agent } = await api("/agents", { label: $("#agent-label").value.trim() || "Claude" });
-    $("#agent-cmd").textContent = `claude mcp add --transport http holdfast ${location.origin}/mcp --header "Authorization: Bearer ${token}"`;
-    $("#agent-key").hidden = false; $("#agent-made").textContent = `Key made for ${agent.label}.`;
+    const { token } = await api("/agents", { label: `Agent, ${day(Date.now())}` });
+    $("#agent-cmd").textContent = agentPrompt(location.origin, token);
+    $("#agent-key").hidden = false; $("#agent-copy").textContent = "Copy";
     loadAgents();
   } catch (err) { flash(err.message); }
 });
 $("#agent-copy").addEventListener("click", async () => {
-  const cmd = $("#agent-cmd").textContent;
-  try { await navigator.clipboard.writeText(cmd); $("#agent-copy").textContent = "Copied"; }
-  catch { getSelection().selectAllChildren($("#agent-cmd")); $("#agent-copy").textContent = "Selected: copy it"; }
+  const text = $("#agent-cmd").textContent;
+  try { await navigator.clipboard.writeText(text); $("#agent-copy").textContent = "Copied"; }
+  catch { getSelection().selectAllChildren($("#agent-cmd")); $("#agent-copy").textContent = "Selected: now copy it"; }
 });
 $("#agents").addEventListener("click", async (e) => {
   const id = e.target.closest("[data-remove-agent]")?.dataset.removeAgent; if (!id) return;
   try { await api(`/agents/${id}/remove`, {}); loadAgents(); } catch (err) { flash(err.message); }
-});
-$("#pairbar").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-pair]"); if (!b) return;
-  try { await api(`/pair/${b.dataset.pair}/${b.dataset.allow ? "allow" : "deny"}`, {}); if (!$("#view-claude").hidden) loadAgents(); } catch (err) { flash(err.message); }
 });
 
 // A file without a preview picture: hide the empty frame (the CSP allows no inline handlers).

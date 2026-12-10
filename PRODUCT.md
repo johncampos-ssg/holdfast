@@ -37,7 +37,7 @@ decoded from the sliced file's own layers, growing in 3D as layers are reported.
 - Peel force has no known unit: shown raw.
 - Temperatures in °F.
 - Alerts (Web Push) need an https address: a private HTTPS proxy in front of the bridge.
-- A person's actions (approve, verdict, setup, keys) need the owner PIN once per device; pause never does.
+- Setup is two steps: the printer's IP address, then a prompt for the owner's agent (Claude, ChatGPT, Gemini).
 
 ## Brand Commitments
 - Name: Holdfast. No other brand name, maker name or person appears in the app or the repo.

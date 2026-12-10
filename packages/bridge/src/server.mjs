@@ -7,9 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sendFileWithRanges } from "./timelapse.mjs";
-import { Agents, Pairings, createMcp } from "./mcp.mjs";
+import { Agents, createMcp } from "./mcp.mjs";
 import { fileReport } from "./send.mjs";
-import { Owner } from "./owner.mjs";
 import { pushEndpointOk } from "./push.mjs";
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
@@ -38,7 +37,7 @@ export function hostOf(h) {
 /** ctx: { model, link, camera, store, lib, requests, push, config, log, endPhoto } */
 export function createServer(ctx) {
   const { model, link, camera, store, lib, requests, config } = ctx;
-  const agents = new Agents(store), pairings = new Pairings(agents, model), mcp = createMcp(ctx), owner = new Owner(store, { demo: !!config.demo });
+  const agents = new Agents(store), mcp = createMcp(ctx);
   let uploading = 0;   // file uploads are held in memory while checked: one at a time
   const sse = new Set();
   const broadcast = (event, data) => { const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const r of sse) r.write(line); };
@@ -56,7 +55,6 @@ export function createServer(ctx) {
   const decode = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
   // Behind a local HTTPS proxy (tailscale serve, Caddy on this computer), cookies and links use https.
   const viaHttps = (req) => req.headers["x-forwarded-proto"] === "https" && /^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress || "");
-  ctx.ownerSetupCode = () => owner.setupCode;
 
   const json = (res, code, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(code, { "Content-Type": "application/json", "Content-Length": b.length, "Cache-Control": "no-store" }); res.end(b); };
   const fail = (res, code, message) => json(res, code, { error: message });
@@ -85,17 +83,10 @@ export function createServer(ctx) {
   }
 
   const routes = [];
-  // write: needs the app's own Origin (stops other websites). agent: an agent key works too. person: also needs the owner's
-  // session (the PIN, once per device), because any program can fake an Origin header.
+  // write: needs the app's own Origin (stops other websites). agent: an agent key works too. person: never with an agent
+  // key (approving, verdicts, setup, connection, keys are for the person in the app).
   const route = (method, pattern, fn, { write = false, agent = false, person = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), fn, write, agent, person });
 
-  // ---- the owner (a person) ----
-  route("GET", "/api/v1/owner", (req, res) => json(res, 200, { pinSet: owner.pinSet, signedIn: owner.isOwner(req.headers.cookie), demo: !!config.demo, needsSetupCode: !owner.pinSet }));
-  for (const [act, fn] of [["pin", (b) => { if (Date.now() < owner.lockedUntil) throw new Error("Too many wrong tries. Wait a minute."); return owner.setPin(b.pin, b.code); }], ["unlock", (b) => owner.unlock(b.pin)]]) route("POST", `/api/v1/owner/${act}`, async (req, res) => {
-    if (req.headers.authorization) return fail(res, 403, "Only a person in the Holdfast app can do this.");
-    try { const token = fn(await jsonBody(req)); res.setHeader("Set-Cookie", owner.cookie(token, { secure: viaHttps(req) })); store.event("owner", act === "pin" ? "Owner PIN set" : "Owner signed in on a device"); json(res, 200, { ok: true }); }
-    catch (e) { fail(res, 400, e.message); }
-  }, { write: true });
 
   // ---- live state ----
   route("GET", "/api/v1/health", (req, res) => json(res, 200, { ok: true, connection: model.s.connection.state, phase: model.s.phase }));
@@ -231,15 +222,6 @@ export function createServer(ctx) {
   }, { write: true, person: true });
   route("POST", "/api/v1/agents/:id/remove", (req, res, p) => (agents.remove(p.id) ? json(res, 200, { ok: true }) : fail(res, 404, "No such key.")), { write: true, person: true });
 
-  // Pairing: Claude (the plugin) asks; the owner sees the same code in the app and allows it. No key is ever typed.
-  route("POST", "/api/v1/pair", async (req, res) => {
-    if (req.headers.origin && !req.sameOrigin) return fail(res, 403, "Cross-site requests are refused.");   // a web page can't spam pairing prompts
-    try { json(res, 200, pairings.start((await jsonBody(req)).label)); } catch (e) { fail(res, 429, e.message); }
-  });
-  route("GET", "/api/v1/pair/:id", (req, res, p) => json(res, 200, pairings.poll(p.id, req.headers["x-holdfast-poll"])));
-  for (const [act, allow] of [["allow", true], ["deny", false]]) route("POST", `/api/v1/pair/:id/${act}`, (req, res, p) => {
-    try { const r = pairings.decide(p.id, allow); store.event("agent", `${allow ? "Allowed" : "Refused"} ${r.label}`); json(res, 200, r); } catch (e) { fail(res, 409, e.message); }
-  }, { write: true, person: true });
 
   // Check a file Claude sends from its own computer, without keeping it.
   route("POST", "/api/v1/files/check", async (req, res) => {
@@ -287,7 +269,6 @@ export function createServer(ctx) {
       }
       if (r.person) {
         if (req.headers.authorization) return fail(res, 403, "Agent keys can't do this. Only a person in the Holdfast app can.");
-        if (!owner.isOwner(req.headers.cookie)) return json(res, 401, { error: owner.pinSet ? "Enter your owner PIN to do this." : "Choose an owner PIN first.", code: "owner", pinSet: owner.pinSet });
       }
       req.sameOrigin = sameOrigin;
       const params = url.pathname.match(r.re).groups || {};

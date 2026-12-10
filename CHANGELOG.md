@@ -11,6 +11,7 @@ models are refused.
   checklist and holds Start.
 - Time-lapses recorded by Holdfast, closing on the end photo.
 - First-run setup: LAN mode steps, check the printer's address, connect and remember it.
-- Owner PIN for a person's actions; pause never needs it.
-- Claude: an MCP server built into the bridge, and a Claude Code plugin with pairing by code, a skill and shortcuts.
+- Two-step setup: the printer's IP address, then one prompt for your agent (Claude, ChatGPT, Gemini).
+- Agents: an MCP server built into the bridge (agents can look, pause and ask; never start), and a Claude Code
+  plugin with a skill and shortcuts.
 - Demo mode with a built-in pretend printer.

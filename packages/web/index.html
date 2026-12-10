@@ -34,7 +34,6 @@
 </header>
 
 <main>
-  <div class="notice pairbar" id="pairbar" role="alert" hidden></div>
   <!-- ================= NOW ================= -->
   <section class="view" id="view-now" aria-labelledby="headline">
     <div class="stage">
@@ -146,106 +145,46 @@
   <!-- ================= SETUP ================= -->
   <section class="view" id="view-setup" hidden aria-labelledby="setup-h">
     <div class="send-head">
-      <h1 id="setup-h" class="title">Connect your printer</h1>
-      <p>Holdfast talks to the printer over your home network. No cloud account, nothing leaves the house. It takes about two minutes.</p>
-      <p class="step-aside">Holdfast is made and tested for the <b>Anycubic Photon P1</b> only. It won't connect to other printers, including other Anycubic models.</p>
+      <h1 id="setup-h" class="title">Setup</h1>
       <p class="setup-current" id="setup-current" hidden></p>
     </div>
     <ol class="steps">
       <li>
         <span class="step-n" aria-hidden="true">1</span>
         <div>
-          <h2>Turn on LAN mode on the printer</h2>
-          <p>On the printer's touchscreen, open the network settings and switch on <b>LAN mode</b>. The printer then answers apps on your home network instead of the cloud.</p>
-          <p class="step-aside">The printer must be on the same Wi-Fi as the computer running Holdfast.</p>
+          <h2>Enter your printer's IP address</h2>
+          <p class="step-aside">On the printer's touchscreen, turn on <b>LAN mode</b> in the network settings. The same screen shows its IP address. Holdfast works with the Anycubic Photon P1 only.</p>
+          <form class="setup-form" id="setup-form" novalidate>
+            <label for="setup-ip" class="sr">Printer IP address</label>
+            <div class="setup-row">
+              <input id="setup-ip" name="address" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50" required>
+              <button class="btn" type="submit" id="setup-check">Connect</button>
+            </div>
+          </form>
+          <p class="form-error" id="setup-error" role="alert" hidden></p>
+          <p class="found-text" id="setup-found" role="status" hidden></p>
         </div>
       </li>
       <li>
         <span class="step-n" aria-hidden="true">2</span>
         <div>
-          <h2>Find the printer's address</h2>
-          <p>The same screen shows the printer's IP address: four numbers with dots, like <b>192.168.1.50</b>.</p>
-          <p class="step-aside">Worth doing once: in your router's settings, reserve that address for the printer (it's called a DHCP reservation), so it never changes.</p>
-        </div>
-      </li>
-      <li>
-        <span class="step-n" aria-hidden="true">3</span>
-        <div>
-          <h2>Type it here</h2>
-          <form class="setup-form" id="setup-form" novalidate>
-            <label for="setup-ip">Printer address</label>
-            <div class="setup-row">
-              <input id="setup-ip" name="address" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50" required>
-              <button class="btn" type="submit" id="setup-check">Check</button>
-            </div>
-          </form>
-          <p class="form-error" id="setup-error" role="alert" hidden></p>
-          <div class="found" id="setup-found" hidden>
-            <p class="found-text" id="setup-found-text" role="status"></p>
-            <p class="step-aside">Checking only asked the printer what it is. Nothing on the printer was changed.</p>
-            <button class="btn" type="button" id="setup-use">Use this printer</button>
+          <ul class="agent-names" aria-label="Works with">
+            <li>Claude</li><li>ChatGPT</li><li>Gemini</li>
+          </ul>
+          <h2>Send this to your favorite agent</h2>
+          <p class="step-aside">It connects your agent to the printer. Then just ask it how your print is going. Use the app on your computer; a chat in a web browser can't reach your home network. Starting a print is always your call, here in Holdfast.</p>
+          <button class="btn" type="button" id="agent-make">Make my prompt</button>
+          <div class="agent-key" id="agent-key" hidden>
+            <pre class="cmd" id="agent-cmd"></pre>
+            <button class="btn" type="button" id="agent-copy">Copy</button>
           </div>
         </div>
       </li>
     </ol>
-    <p class="setup-foot">The printer allows one app at a time. While Holdfast is connected, the Anycubic app and slicer can't reach it over LAN. When you need them, use <b>Disconnect</b> at the bottom of the Now page.</p>
-  </section>
-
-  <!-- ================= CONNECT CLAUDE ================= -->
-  <section class="view" id="view-claude" hidden aria-labelledby="claude-h">
-    <div class="send-head">
-      <h1 id="claude-h" class="title">Connect Claude</h1>
-      <p>Claude works alongside this app through Holdfast's one connection to the printer, so both can be on at the same time and neither knocks the other off.</p>
-    </div>
-    <ul class="ledger claude-can">
-      <li><span class="mark" aria-hidden="true"></span><span><b>Can</b> see the status, take a camera photo, read past prints, check files, turn the light on or off, and pause.</span></li>
-      <li><span class="mark off" aria-hidden="true"></span><span><b>Can only ask</b> to start a print. Its request shows up here; nothing starts until you tick the checklist and hold Start.</span></li>
-      <li><span class="mark off" aria-hidden="true"></span><span><b>Can't</b> approve, resume, stop, delete files or record whether a part held.</span></li>
-    </ul>
-    <ol class="steps">
-      <li>
-        <span class="step-n" aria-hidden="true">1</span>
-        <div>
-          <h2>Add Holdfast to Claude Code</h2>
-          <p>In Claude Code, type these two lines. This is done once per computer.</p>
-          <pre class="cmd" id="plugin-cmd"></pre>
-        </div>
-      </li>
-      <li>
-        <span class="step-n" aria-hidden="true">2</span>
-        <div>
-          <h2>Ask Claude to connect</h2>
-          <p>Say: <b id="say-connect"></b></p>
-        </div>
-      </li>
-      <li>
-        <span class="step-n" aria-hidden="true">3</span>
-        <div>
-          <h2>Allow it here</h2>
-          <p>Holdfast asks you to allow it, with a short code. Press <b>Allow</b> if the code matches the one Claude shows. No key or password to copy.</p>
-        </div>
-      </li>
-    </ol>
     <div id="agents-wrap" hidden>
-      <h2 class="agents-h">Connected</h2>
+      <h2 class="agents-h">Connected agents</h2>
       <ul class="agents" id="agents"></ul>
     </div>
-    <details class="other-way">
-      <summary>Without the plugin</summary>
-      <p class="step-aside">For other MCP apps, or Claude Code without the plugin: make a key and add Holdfast as an HTTP server. The key is shown once.</p>
-      <form class="setup-form" id="agent-form">
-        <label for="agent-label">Name this key</label>
-        <div class="setup-row">
-          <input id="agent-label" maxlength="40" autocomplete="off" placeholder="Claude on my Mac">
-          <button class="btn btn-quiet" type="submit">Make a key</button>
-        </div>
-      </form>
-      <div class="agent-key" id="agent-key" hidden>
-        <p class="found-text" id="agent-made" role="status"></p>
-        <pre class="cmd" id="agent-cmd"></pre>
-        <button class="link-btn" type="button" id="agent-copy">Copy</button>
-      </div>
-    </details>
   </section>
 
   <!-- ================= PRINTS ================= -->
@@ -255,27 +194,6 @@
     <p class="empty" id="history-empty" hidden>No prints yet. Every print Holdfast watches lands here, with its end photo and your answer.</p>
   </section>
 </main>
-
-<dialog class="pin" id="pin-dlg" aria-labelledby="pin-h">
-  <form method="dialog" id="pin-form" novalidate>
-    <h2 id="pin-h">Enter your owner PIN</h2>
-    <p id="pin-why">Starting prints, answering "Did it stick?" and changing settings need the owner's PIN, once on each device. Claude never gets it.</p>
-    <label for="pin-1" id="pin-1-label">PIN</label>
-    <input id="pin-1" type="password" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[0-9]*">
-    <div id="pin-2-wrap" hidden>
-      <label for="pin-2">Type it again</label>
-      <input id="pin-2" type="password" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[0-9]*">
-      <label for="pin-code">Setup code</label>
-      <input id="pin-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7" placeholder="ABC-DEF">
-      <p class="pin-help">Shown where Holdfast was started: its terminal window, or its service log. It proves you can reach that computer.</p>
-    </div>
-    <p class="form-error" id="pin-error" role="alert" hidden></p>
-    <div class="ap-actions">
-      <button class="btn btn-quiet" value="cancel" type="submit" formnovalidate>Cancel</button>
-      <button class="btn" id="pin-ok" value="ok" type="submit">Continue</button>
-    </div>
-  </form>
-</dialog>
 
 <dialog class="approve" id="approve" aria-labelledby="approve-h">
   <form method="dialog" class="approve-inner" id="approve-form">
@@ -302,7 +220,7 @@
 </dialog>
 
 <footer class="foot">
-  <p>Holdfast is free and open source. Not affiliated with or endorsed by Anycubic. <a href="/setup" id="change-printer">Change printer</a> <a href="/claude" id="connect-claude">Connect Claude</a></p>
+  <p>Holdfast is free and open source. Not affiliated with or endorsed by Anycubic. <a href="/setup" id="change-printer">Setup</a></p>
 </footer>
 </body>
 </html>

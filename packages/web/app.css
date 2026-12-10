@@ -247,18 +247,6 @@ body[data-phase="unchecked"] .stage { grid-template-columns: minmax(0, 4fr) minm
 .empty { margin-top: 28px; color: var(--muted); max-width: 56ch; }
 
 /* ---------- approval ---------- */
-.pin { border: 0; padding: var(--gap); border-radius: var(--r-slab); max-width: min(420px, calc(100vw - 24px)); width: 100%; background: var(--paper); color: var(--ink); box-shadow: 0 40px 80px -20px rgb(0 0 0 / 0.5); }
-.pin::backdrop { background: rgb(0 0 0 / 0.45); }
-.pin form { display: grid; gap: 10px; }
-.pin h2 { font-size: 18px; font-weight: 600; }
-.pin p { color: var(--muted); font-size: 14px; }
-.pin label { font-size: 13px; font-weight: 500; color: var(--muted); }
-.pin input { font: inherit; font-size: 22px; letter-spacing: 0.3em; padding: 10px 12px; min-height: 48px; width: 100%; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums; }
-.pin input:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
-#pin-code { letter-spacing: 0.12em; text-transform: uppercase; }
-.pin .pin-help { font-size: 12.5px; }
-#pin-2-wrap { display: grid; gap: 10px; }
-#pin-2-wrap[hidden] { display: none; }
 .approve { border: 0; padding: 0; border-radius: var(--r-slab); max-width: min(640px, calc(100vw - 24px)); width: 100%; background: var(--paper); color: var(--ink); box-shadow: 0 40px 80px -20px rgb(0 0 0 / 0.5); }
 .approve::backdrop { background: rgb(10 10 12 / 0.45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 .approve[open] { animation: rise 260ms var(--ease-out); }
@@ -310,27 +298,24 @@ body[data-demo="1"] .setup-current b:first-child { color: var(--paused); }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* ---------- connect Claude ---------- */
-.claude-can { list-style: none; padding: 0; margin: 28px 0 8px; max-width: 760px; border-top: 1px solid var(--line); }
-.claude-can li { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.claude-can b { font-weight: 600; }
 .mark { width: 10px; height: 10px; background: var(--ink); transform: translateY(1px); }
 .mark.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .ap-by { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .foot .link-btn { color: inherit; font-weight: 400; margin-left: 4px; padding: 0; }
 .foot .link-btn:hover { color: var(--ink); }
-#agent-form { margin-top: 22px; }
 .agent-key { margin-top: 18px; max-width: 760px; }
 .cmd {
   margin: 10px 0 4px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--soft); border: 1px solid var(--line);
   font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;
 }
+.agent-names { list-style: none; padding: 0; margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+.agent-names li {
+  font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em; padding: 7px 14px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--soft); color: var(--ink);
+}
+#agent-make { margin-top: 14px; }
+.agent-key .btn { margin-top: 8px; }
 .agents-h { font-size: 15px; font-weight: 600; margin-top: 32px; }
-#view-claude .steps { margin-top: 32px; border-top: 0; }
-.other-way { margin-top: 32px; max-width: 760px; }
-.other-way summary { cursor: pointer; color: var(--muted); font-size: 13.5px; font-weight: 500; padding: 6px 0; }
-.other-way summary:hover { color: var(--ink); }
-.notice .row-actions { display: flex; gap: 10px; margin-top: 12px; }
-.pair-code { font-variant-numeric: tabular-nums; letter-spacing: 0.08em; font-weight: 600; }
 .agents { list-style: none; padding: 0; margin-top: 8px; max-width: 760px; }
 .agents li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .agents small { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
@@ -364,4 +349,3 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
   .btn-hold.holding .hold-fill { transition: transform 1100ms linear !important; }
 }
-.pairbar { margin: 0 0 var(--gap); }

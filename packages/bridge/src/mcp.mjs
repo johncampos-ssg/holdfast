@@ -51,54 +51,6 @@ export const PROMPTS = [
     text: () => "My print failed. Using Holdfast: get_status, get_camera_image (light on) and get_print_report for the last print. Help me one step at a time: make it safe first (pause if it's still running), then check the vat for a cured layer stuck to the film (free it from below with a plastic scraper only, never metal), filter the resin, and explain the likely cause from the bottom layers, the peel forces and the resin temperature. End with what to change before the next print." },
 ];
 
-/** Pairing: a Claude asks to connect, the owner sees the same code in the app and presses Allow. */
-export class Pairings {
-  constructor(agents, model) {
-    this.agents = agents; this.model = model; this.all = new Map();
-    setInterval(() => { if (this.all.size) this.sync(); }, 30000).unref();   // expired prompts leave the app on their own
-  }
-  sync() { this.prune(); this.model.s.pairing = [...this.all.values()].filter((p) => p.status === "pending").map(({ id, code, label, createdAt }) => ({ id, code, label, createdAt })); this.model.changed(); }
-  prune() {
-    // A prompt lives 5 minutes; once answered, Claude has 2 more minutes to collect the key.
-    for (const [id, p] of this.all) if (Date.now() - (p.decidedAt ?? p.createdAt) > (p.decidedAt ? 2 : 5) * 60000) {
-      if (p.status === "allowed" && p.agentId) this.agents.remove(p.agentId);   // allowed but never collected: no orphan key
-      this.all.delete(id);
-    }
-  }
-  start(label) {
-    this.prune();
-    if ([...this.all.values()].filter((p) => p.status === "pending").length >= 3) throw new Error("Too many connection requests waiting. Answer them in Holdfast first.");
-    const A = "ACDEFGHJKMNPQRTUVWXY34679", pick = () => Array.from(crypto.randomBytes(3), (b) => A[b % A.length]).join("");
-    const poll = crypto.randomBytes(24).toString("base64url");
-    const p = { id: crypto.randomUUID(), code: `${pick()}-${pick()}`, label: String(label || "Claude").replace(/[^\w .()'-]/g, "").slice(0, 40) || "Claude",
-      createdAt: Date.now(), status: "pending", pollHash: crypto.createHash("sha256").update(poll).digest("hex"), key: null };
-    this.all.set(p.id, p);
-    this.model.alert("pair", `${p.label} wants to connect to Holdfast. Code ${p.code}.`);
-    this.sync();
-    return { id: p.id, code: p.code, poll, expiresAt: p.createdAt + 5 * 60000 };
-  }
-  decide(id, allow) {
-    this.prune();
-    const p = this.all.get(id);
-    if (!p || p.status !== "pending") throw new Error("That request has expired. Ask Claude to connect again.");
-    p.status = allow ? "allowed" : "denied"; p.decidedAt = Date.now();
-    if (allow) { const made = this.agents.create(p.label); p.key = made.token; p.agentId = made.agent.id; }
-    this.sync();
-    return { status: p.status, label: p.label };
-  }
-  /** Claude's side asks how it went. The key is handed over once, only to the poller that started it. */
-  poll(id, poll) {
-    this.prune();
-    const p = this.all.get(id);
-    if (!p) return { status: "expired" };
-    const h = crypto.createHash("sha256").update(String(poll || "")).digest();
-    if (!crypto.timingSafeEqual(h, Buffer.from(p.pollHash, "hex"))) return { status: "expired" };
-    if (p.status === "allowed") { this.all.delete(id); this.sync(); return { status: "allowed", key: p.key }; }
-    if (p.status === "denied") { this.all.delete(id); this.sync(); }
-    return { status: p.status };
-  }
-}
-
 /** Check tool arguments against the tool's own schema: required, types, enums, ranges, nothing extra. */
 export function badArgs(schema, args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
@@ -276,7 +228,7 @@ export function createMcp(ctx) {
       case "tools/call": {
         const name = msg.params?.name, fn = handlers[name];
         if (!fn) return error(-32602, `Unknown tool: ${name}`);
-        if (!agent) return reply(refuse("Claude isn't connected to Holdfast yet. With the Holdfast plugin, call connect_holdfast; otherwise make a key in the app (Connect Claude)."));
+        if (!agent) return reply(refuse("This agent isn't connected to Holdfast yet. Ask the owner for the prompt in step 2 of Holdfast's Setup page: it has the key."));
         const args = msg.params?.arguments ?? {};
         const bad = badArgs(TOOLS.find((t) => t.name === name).inputSchema, args);
         if (bad) return reply(refuse(`${name}: ${bad}`));

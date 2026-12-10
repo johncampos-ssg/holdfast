@@ -26,17 +26,8 @@ function startBridge() {
 }
 const stopBridge = () => new Promise((r) => { bridge.once("exit", r); bridge.kill("SIGTERM"); });
 const get = async (p) => (await fetch(base + p)).json();
-// Like the app: a person-only action asks for the owner PIN once (here 2468), then goes ahead with the session cookie.
 let cookie = "";
-async function asPerson(go) {
-  let r = await go();
-  if (r.status !== 401) return r;
-  const j = await r.clone().json().catch(() => ({}));
-  if (j.code !== "owner") return r;
-  const s = await fetch(`${base}/api/v1/owner/${j.pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468", code: (logs.match(/setup code: (\S+)/) || [])[1] }) });
-  cookie = (s.headers.get("set-cookie") || "").split(";")[0];
-  return go();
-}
+const asPerson = (go) => go();   // actions from the app's own page
 const post = (p, body) => asPerson(() => fetch(base + p, { method: "POST", headers: { Origin: base, ...(cookie && { Cookie: cookie }), "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }));
 async function until(fn, ms = 10000, what = "condition") { const t0 = Date.now(); for (;;) { let v; try { v = await fn(); } catch {} if (v) return v; if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}\n${logs}`); await sleep(100); } }
 

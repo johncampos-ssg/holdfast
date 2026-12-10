@@ -2,7 +2,7 @@
 // Holdfast for Claude: a small MCP server (stdio) that Claude Code runs on its own computer. It forwards to the
 // Holdfast bridge on the home network, so Claude and the Holdfast app share the printer's one connection.
 // It adds three things the bridge can't do from where it sits:
-//   - connect_holdfast: pairing by code (the owner presses Allow in the app; no key is ever typed or shown),
+//   - connect_holdfast: connects with the address and key from the prompt on Holdfast's Setup page,
 //   - files from this computer: add_file / check_file read the path here and send the bytes to the bridge,
 //   - plain answers when the bridge is off or the key was removed.
 // No dependencies. Node 18 or newer.
@@ -16,24 +16,24 @@ const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 let conf = (() => { try { return JSON.parse(fs.readFileSync(CONF, "utf8")); } catch { return {}; } })();
 if (process.env.HOLDFAST_URL) conf.url = process.env.HOLDFAST_URL;
 if (process.env.HOLDFAST_KEY) conf.key = process.env.HOLDFAST_KEY;
-let pending = conf.pending ?? null;   // a pairing in progress: { url, id, poll, code }, kept across restarts
+
 
 function save() {
   fs.mkdirSync(path.dirname(CONF), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(CONF, JSON.stringify({ url: conf.url, key: conf.key, pending }, null, 2), { mode: 0o600 });
+  fs.writeFileSync(CONF, JSON.stringify({ url: conf.url, key: conf.key }, null, 2), { mode: 0o600 });
 }
 const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 const text = (t, isError = false) => ({ content: [{ type: "text", text: t }], ...(isError && { isError: true }) });
 
 const CONNECT = {
   name: "connect_holdfast",
   title: "Connect to Holdfast",
-  description: "Connect Claude to the owner's Holdfast (one time). Call it with the address shown on Holdfast's Connect Claude page (like 192.168.1.50:7100). It returns a code: show the code to the owner and ask them to press Allow in Holdfast. Then call it again with no address to finish.",
-  inputSchema: { type: "object", properties: { address: { type: "string", description: "Holdfast's address, like 192.168.1.50:7100" } }, additionalProperties: false },
+  description: "Connect Claude to the owner's Holdfast (one time), with the address and key from the prompt they copied on Holdfast's Setup page.",
+  inputSchema: { type: "object", properties: { address: { type: "string", description: "Holdfast's address, like 192.168.1.50:7100" }, key: { type: "string", description: "The key from the prompt (starts with hf_)" } }, additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 };
-const OFFLINE_INSTRUCTIONS = "Holdfast isn't connected yet. When the owner asks about their printer, ask for the address on Holdfast's Connect Claude page and call connect_holdfast. Never invent printer status.";
+const OFFLINE_INSTRUCTIONS = "Holdfast isn't connected yet. When the owner asks about their printer, ask them to paste the prompt from step 2 of Holdfast's Setup page, then call connect_holdfast with its address and key. Never invent printer status.";
 
 async function bridge(method, params, { key = conf.key, url = conf.url } = {}) {
   const r = await fetch(`${url}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(key && { Authorization: `Bearer ${key}` }) },
@@ -54,45 +54,26 @@ function normalize(address) {
   return `http://${/:\d+$/.test(a) ? a : `${a}:7100`}`;
 }
 
-async function connect({ address }) {
-  if (address) {
-    let url;
-    try { url = normalize(address); } catch (e) { return text(e.message, true); }
-    try {
-      const h = await (await fetch(`${url}/api/v1/health`, { signal: AbortSignal.timeout(6000) })).json();
-      if (!h || h.ok !== true) throw new Error();
-    } catch { return text(`Nothing that looks like Holdfast answered at ${url}. Check the address on Holdfast's Connect Claude page.`, true); }
-    const r = await fetch(`${url}/api/v1/pair`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: `Claude on ${os.hostname().split(".")[0]}` }) });
-    const j = await r.json();
-    if (!r.ok) return text(j.error || "Holdfast refused the connection request.", true);
-    pending = { url, id: j.id, poll: j.poll, code: j.code }; save();
-    return text(`Holdfast is asking the owner. Tell them: open Holdfast (${url}) and press Allow next to code ${j.code}. Make sure the code matches. Then call connect_holdfast again (no address) to finish.`);
-  }
-  if (pending) {
-    const t0 = Date.now();
-    while (Date.now() - t0 < 60000) {
-      let j;
-      try { j = await (await fetch(`${pending.url}/api/v1/pair/${pending.id}`, { headers: { "X-Holdfast-Poll": pending.poll }, signal: AbortSignal.timeout(6000) })).json(); }
-      catch { return text(`Lost contact with Holdfast at ${pending.url}. Try again in a moment.`, true); }
-      if (j.status === "allowed") {
-        conf = { url: pending.url, key: j.key }; pending = null; save();
-        send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
-        send({ jsonrpc: "2.0", method: "notifications/prompts/list_changed" });
-        let status = "";
-        try { status = (await bridge("tools/call", { name: "get_status", arguments: {} })).content?.[0]?.text ?? ""; } catch {}
-        return text(`Connected to Holdfast. The printer tools are ready.${status ? ` Right now: ${status}` : ""}`);
-      }
-      if (j.status === "denied") { pending = null; save(); return text("The owner pressed Deny in Holdfast. Nothing was connected.", true); }
-      if (j.status === "expired") { pending = null; save(); return text("That code expired. Call connect_holdfast with the address again for a new one.", true); }
-      await sleep(1500);
+// The address and key come from the prompt the owner copies on Holdfast's Setup page (step 2).
+async function connect({ address, key }) {
+  if (!address || !key) {
+    if (conf.url && conf.key) {
+      try { await bridge("tools/call", { name: "get_status", arguments: {} }); return text(`Already connected to Holdfast at ${conf.url}.`); }
+      catch (e) { if (e.code !== 401) return unreachable(); }
     }
-    return text(`Still waiting for the owner to press Allow next to code ${pending.code} in Holdfast. Call connect_holdfast again to keep waiting.`);
+    return text("Ask the owner to open Holdfast's Setup page, press \"Make my prompt\" in step 2, and paste the prompt here. It has the address and key.", true);
   }
-  if (conf.url && conf.key) {
-    try { await bridge("tools/call", { name: "get_status", arguments: {} }); return text(`Already connected to Holdfast at ${conf.url}. To connect to a different one, call connect_holdfast with its address.`); }
-    catch (e) { if (e.code !== 401) return unreachable(); }
-  }
-  return text("Ask the owner for the address shown on Holdfast's Connect Claude page, then call connect_holdfast with it.");
+  let url;
+  try { url = normalize(address); } catch (e) { return text(e.message, true); }
+  if (!/^hf_[A-Za-z0-9_-]{20,100}$/.test(String(key))) return text("That key doesn't look right. Copy the whole prompt again from Holdfast's Setup page.", true);
+  try { await bridge("tools/call", { name: "get_status", arguments: {} }, { url, key }); }
+  catch (e) { return e.code === 401 ? text("Holdfast doesn't accept that key. Make a new prompt on Holdfast's Setup page.", true) : text(`Nothing that looks like Holdfast answered at ${url}. Check the address.`, true); }
+  conf = { url, key }; save();
+  send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+  send({ jsonrpc: "2.0", method: "notifications/prompts/list_changed" });
+  let status = "";
+  try { status = (await bridge("tools/call", { name: "get_status", arguments: {} })).content?.[0]?.text ?? ""; } catch {}
+  return text(`Connected to Holdfast. The printer tools are ready.${status ? ` Right now: ${status}` : ""}`);
 }
 
 // add_file and check_file: when the path is on this computer, read it here and send the bytes to the bridge.
@@ -115,7 +96,7 @@ async function localFile(name, args) {
 
 async function callTool(name, args) {
   if (name === "connect_holdfast") return connect(args || {});
-  if (!conf.url || !conf.key) return text("Claude isn't connected to Holdfast yet. Ask the owner for the address on Holdfast's Connect Claude page and call connect_holdfast.", true);
+  if (!conf.url || !conf.key) return text("Claude isn't connected to Holdfast yet. Ask the owner to paste the prompt from step 2 of Holdfast's Setup page, then call connect_holdfast.", true);
   try {
     if (name === "add_file" || name === "check_file") return await localFile(name, args);   // always from this computer
     return await bridge("tools/call", { name, arguments: args || {} });

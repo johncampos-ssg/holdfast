@@ -54,14 +54,11 @@ one. There is nothing to install: Holdfast has no dependencies.
    node packages/bridge/src/main.mjs --listen <this computer's home-network address>
    ```
 
-4. Open `http://<that address>:7100` on your phone or computer. With no printer saved, the app opens on its setup
-   page: type the printer's address, press **Check**, then **Use this printer**. A check only asks the printer what it
-   is, so it never takes the printer's one connection.
-5. The first time you approve a print, answer "Did it stick?" or change a setting, the app asks you to **choose an
-   owner PIN**. Choosing it needs the **setup code** the bridge printed when it started (in its terminal, or in its
-   service log), which proves you can reach that computer. After that you type only the PIN, once on each phone or
-   computer. It keeps other programs on your network, Claude included, from starting prints. **Pause never needs
-   it.** Forgot it? Stop the bridge, run it once with `--reset-pin`, and start it again for a new setup code.
+4. Open `http://<that address>:7100` on your phone or computer. Setup has two steps:
+   1. **Enter your printer's IP address** and press **Connect**.
+   2. **Send the prompt to your favorite agent** (Claude, ChatGPT, Gemini). Press **Make my prompt**, copy it, and
+      paste it into your agent's app on your computer. It connects itself, then you can just ask it how your print is
+      going.
 
 The printer allows one app at a time. While Holdfast is connected, the Anycubic app and slicer can't reach it over
 LAN; use **Disconnect** at the bottom of the app when you need them.
@@ -88,9 +85,7 @@ computer itself) and refuses anything that looks like it came through a public t
 | `--host <name>` | `HOLDFAST_HOSTS` | Extra names the app is reached by (repeatable / comma separated). |
 | `--printer <address>` | `HOLDFAST_PRINTER` | Printer address, instead of the setup page. |
 | `--demo` | | Run against the built-in pretend printer. |
-| `--reset-pin` | | Clear the owner PIN and exit. |
 | | `HOLDFAST_PUSH_SUBJECT` | Contact for Web Push (`mailto:` or `https:`). |
-| | `HOLDFAST_PLUGIN_SOURCE` | Where your Claude plugin comes from, shown on the Connect Claude page. |
 | | `HOLDFAST_IMPORT_DIR` | A folder on the bridge's computer that Claude may add files from without the plugin. |
 
 ## How it works
@@ -102,30 +97,23 @@ one connection at a time. The web app and Claude both talk to the bridge, so the
 printer  <-- one connection -->  bridge  <-- your private network -->  phone / desktop / Claude
 ```
 
-## Connect Claude
+## Agents (Claude, ChatGPT, Gemini)
 
-**With the plugin (recommended).** In Claude Code:
+Step 2 of Setup gives you one prompt for any agent that can use MCP tools. It holds Holdfast's address and a key, and
+tells the agent how to add Holdfast as an MCP server (Streamable HTTP at `/mcp`). Agents talk to Holdfast, never to the
+printer, so the app and your agent work at the same time.
 
-```
-/plugin marketplace add johncampos-ssg/holdfast
-/plugin install holdfast@holdfast
-```
+Agents can check the printer, take camera photos, read past prints, check and add files, switch the light and pause.
+They can only *ask* to start a print; the request appears in the app, and nothing starts until you tick the checklist
+and hold Start. Agent keys are refused on approving, "Did it stick?", setup and keys. Remove an agent's key on the
+Setup page at any time.
 
-Then say "Connect to Holdfast at <bridge address>". Claude shows a short code, the app shows the same code, and you
-press **Allow**. No key is typed or shown. The plugin brings:
-- the Holdfast tools, through a small connector that runs next to Claude (`plugin/server/holdfast-mcp.mjs`, Node 18+,
-  no dependencies), so files on Claude's own computer can be checked and added;
-- a skill that teaches Claude the print loop, how to read a file report, how to judge an end photo, and what to do
-  after a failure;
-- shortcuts: `check-print`, `start-print`, `print-finished`, `print-failed`.
+Use your agent's app on your computer (Claude Code, Codex, Gemini CLI or a desktop app with MCP); a chat in a web
+browser can't reach your home network.
 
-**Without the plugin**, any MCP client can use the bridge's built-in server at `/mcp` (Streamable HTTP): make a key in
-the app (Connect Claude, then "Without the plugin") and add it as a bearer header.
-
-What Claude can do: read the status, take a camera photo, check and add files, read past prints, switch the light and
-pause. It can only *ask* to start a print; the request appears in the app, and nothing starts until a person ticks
-the checklist and holds Start. Approving, "Did it stick?", setup, pairing and keys need the owner PIN, which Claude
-never has. Keys are stored hashed; remove one in the app at any time and Claude is told to connect again.
+**For Claude Code there's also a plugin** with a skill and shortcuts (`check-print`, `start-print`, `print-finished`,
+`print-failed`), and it can send files from your computer: `/plugin marketplace add johncampos-ssg/holdfast`, then
+`/plugin install holdfast@holdfast`. Give it the same prompt.
 
 ## Layout
 

@@ -34,17 +34,8 @@ let n = 0;
 const ask = (method, params) => new Promise((r) => { const id = ++n; waiting.set(id, r); shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`); });
 const call = async (name, args = {}) => (await ask("tools/call", { name, arguments: args })).result;
 const get = async (p) => (await fetch(base + p)).json();
-// Like the app: a person-only action asks for the owner PIN once (here 2468), then goes ahead with the session cookie.
 let cookie = "";
-async function asPerson(go) {
-  let r = await go();
-  if (r.status !== 401) return r;
-  const j = await r.clone().json().catch(() => ({}));
-  if (j.code !== "owner") return r;
-  const s = await fetch(`${base}/api/v1/owner/${j.pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468", code: (logs.match(/setup code: (\S+)/) || [])[1] }) });
-  cookie = (s.headers.get("set-cookie") || "").split(";")[0];
-  return go();
-}
+const asPerson = (go) => go();   // actions from the app's own page
 const app = (p, b) => asPerson(() => fetch(base + p, { method: "POST", headers: { Origin: base, ...(cookie && { Cookie: cookie }), "Content-Type": "application/json" }, body: JSON.stringify(b ?? {}) }));
 async function until(fn, ms = 10000, what = "condition") { const t0 = Date.now(); for (;;) { let v; try { v = await fn(); } catch {} if (v) return v; if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}\n${logs}`); await sleep(100); } }
 
@@ -61,25 +52,15 @@ test("before connecting, Claude has only connect_holdfast and a plain way forwar
   assert.match(r.content[0].text, /isn't connected/);
 });
 
-test("pairing: Claude shows a code, the owner allows the same code in the app, no key is ever typed", async () => {
-  assert.equal((await call("connect_holdfast", { address: "example.invalid:1" })).isError, true, "a wrong address is explained");
-  const first = await call("connect_holdfast", { address: `127.0.0.1:${port}` });
-  const code = first.content[0].text.match(/code ([A-Z0-9]{3}-[A-Z0-9]{3})/)[1];
-  const shown = (await get("/api/v1/state")).pairing;
-  assert.equal(shown.length, 1);
-  assert.equal(shown[0].code, code, "the app shows the same code Claude shows");
-  assert.equal((await fetch(`${base}/api/v1/pair/${shown[0].id}/allow`, { method: "POST" })).status, 403, "only the app can allow");
-  assert.equal((await fetch(`${base}/api/v1/pair/${shown[0].id}`, { headers: { "X-Holdfast-Poll": "guess" } })).status, 200);
-  assert.equal((await (await fetch(`${base}/api/v1/pair/${shown[0].id}`, { headers: { "X-Holdfast-Poll": "guess" } })).json()).key, undefined, "a guesser gets no key");
-  const finishing = call("connect_holdfast");
-  await sleep(500);
-  assert.equal((await app(`/api/v1/pair/${shown[0].id}/allow`)).status, 200);
-  const done = await finishing;
+test("connecting: the address and key from the Setup page's prompt; a wrong key is explained", async () => {
+  assert.equal((await call("connect_holdfast", { address: "example.invalid:1", key: "hf_" + "x".repeat(30) })).isError, true, "a wrong address is explained");
+  const { token } = await (await app("/api/v1/agents", { label: "Agent" })).json();
+  const wrong = await call("connect_holdfast", { address: `127.0.0.1:${port}`, key: "hf_" + "y".repeat(40) });
+  assert.match(wrong.content[0].text, /doesn't accept that key/);
+  const done = await call("connect_holdfast", { address: `127.0.0.1:${port}`, key: token });
   assert.match(done.content[0].text, /Connected to Holdfast/);
   assert.ok(notes.some((m) => m.method === "notifications/tools/list_changed"));
   assert.equal((fs.statSync(conf).mode & 0o777).toString(8), "600", "the saved key is private to this user");
-  assert.equal((await get("/api/v1/state")).pairing.length, 0);
-  assert.equal((await get("/api/v1/agents")).length, 1);
 });
 
 test("connected: the tools and shortcuts come through, and a file goes from Claude's computer", async () => {
