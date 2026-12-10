@@ -49,6 +49,12 @@ test("a crafted .pp1 can't inflate into gigabytes or ask for a giant grid", () =
   assert.ok(zip.length > 0);
   const huge = makeZip({ "anycubic_photon_resins.pwsp": JSON.stringify({ machine_type: { res_x: 9e9, res_y: 9e9, xy_pixel: 0.0001 } }), "layers_controller.conf": JSON.stringify({ paras: [{}] }) });
   assert.equal(buildModel(huge), null);
+  // Each slice small enough, but 220 of them together far too big: refused before allocating.
+  const paras = Array.from({ length: 220 }, () => ({ exposure_time: 2 }));
+  const wide = makeZip({ "anycubic_photon_resins.pwsp": JSON.stringify({ machine_type: { res_x: 2000, res_y: 2000, xy_pixel: 10000 } }), "layers_controller.conf": JSON.stringify({ paras }) });
+  const before = process.memoryUsage().rss;
+  assert.equal(buildModel(wide), null);
+  assert.ok(process.memoryUsage().rss - before < 100e6, "no big allocation");
 });
 
 test("a file whose bottom lift speed can't be read is not called safe", () => {
@@ -109,10 +115,13 @@ test("a faked Origin isn't a person: person-only actions need the owner PIN sess
   assert.equal(JSON.parse(r.body).code, "owner");
   assert.equal((await req("/api/v1/agents", { method: "POST", headers: forged, body: "{}" })).status, 401, "no keys without the owner");
   // Set the PIN once, then a bearer header on a person route is refused even with the cookie.
-  const set = await req("/api/v1/owner/pin", { method: "POST", headers: forged, body: JSON.stringify({ pin: "1357" }) });
+  // Choosing the first PIN needs the setup code shown only in the bridge's own log: a program on the network can't.
+  assert.equal((await req("/api/v1/owner/pin", { method: "POST", headers: forged, body: JSON.stringify({ pin: "9999" }) })).status, 400);
+  const code = logs.match(/setup code: (\S+)/)[1];
+  const set = await req("/api/v1/owner/pin", { method: "POST", headers: forged, body: JSON.stringify({ pin: "1357", code }) });
   const cookie = set.headers["set-cookie"][0].split(";")[0];
   assert.match(set.headers["set-cookie"][0], /HttpOnly; SameSite=Strict/);
-  assert.equal((await req("/api/v1/owner/pin", { method: "POST", headers: forged, body: JSON.stringify({ pin: "2468" }) })).status, 400, "the PIN can't be replaced by whoever asks next");
+  assert.equal((await req("/api/v1/owner/pin", { method: "POST", headers: forged, body: JSON.stringify({ pin: "2468", code }) })).status, 400, "the PIN can't be replaced by whoever asks next");
   assert.equal((await req("/api/v1/agents", { method: "POST", headers: { ...forged, Cookie: cookie, Authorization: "Bearer hf_xxxxxxxxxxxxxxxxxxxxxxxx" }, body: "{}" })).status, 403);
   assert.equal((await req("/api/v1/agents", { method: "POST", headers: { ...forged, Cookie: cookie }, body: "{}" })).status, 200);
 });

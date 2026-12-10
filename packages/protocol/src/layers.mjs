@@ -77,7 +77,9 @@ export function buildModel(buf, { maxSlices = 220, maxCells = 110, cellMm = 0.5 
   const step = Math.max(1, Math.ceil(total / maxSlices));
   const csx = Math.max(1, Math.round(cellMm / mach.pxX)), csy = Math.max(1, Math.round(cellMm / mach.pxY));
   const gw = Math.ceil(mach.resX / csx), gh = Math.ceil(mach.resY / csy);
-  if (gw * gh > 4e6) return null;
+  // All sampled slices are held at once: cap their total (a real 16K printer at 0.5 mm cells needs about 25 MB).
+  if (gw * gh > 4e6 || gw * gh * Math.ceil(total / step) > 64e6) return null;
+  let inflated = 0;
 
   // Pass 1: one coarse grid per sampled layer (OR of the layers it stands for would be costlier; sampling is enough).
   const slices = [];
@@ -85,7 +87,9 @@ export function buildModel(buf, { maxSlices = 220, maxCells = 110, cellMm = 0.5 
     const n = `layer_images/layer_${L}.pw0Img`;
     if (!names.has(n)) { if (names.has(`layer_images/layer_${L}.pwszImg`)) return null; continue; }   // other encodings: not supported yet
     const g = new Uint8Array(gw * gh);
-    pw0IntoGrid(readEntry(buf, n, { entries }), mach.resX, mach.resY, csx, csy, gw, g);
+    const img = readEntry(buf, n, { entries, maxBytes: 16 * 1024 * 1024 });
+    if ((inflated += img.length) > 256 * 1024 * 1024) return null;   // a real file's sampled layers are far smaller
+    pw0IntoGrid(img, mach.resX, mach.resY, csx, csy, gw, g);
     slices.push({ L, g });
   }
   if (!slices.length) return null;

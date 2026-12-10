@@ -255,6 +255,10 @@ body[data-phase="unchecked"] .stage { grid-template-columns: minmax(0, 4fr) minm
 .pin label { font-size: 13px; font-weight: 500; color: var(--muted); }
 .pin input { font: inherit; font-size: 22px; letter-spacing: 0.3em; padding: 10px 12px; min-height: 48px; width: 100%; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums; }
 .pin input:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+#pin-code { letter-spacing: 0.12em; text-transform: uppercase; }
+.pin .pin-help { font-size: 12.5px; }
+#pin-2-wrap { display: grid; gap: 10px; }
+#pin-2-wrap[hidden] { display: none; }
 .approve { border: 0; padding: 0; border-radius: var(--r-slab); max-width: min(640px, calc(100vw - 24px)); width: 100%; background: var(--paper); color: var(--ink); box-shadow: 0 40px 80px -20px rgb(0 0 0 / 0.5); }
 .approve::backdrop { background: rgb(10 10 12 / 0.45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 .approve[open] { animation: rise 260ms var(--ease-out); }

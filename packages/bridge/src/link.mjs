@@ -108,9 +108,10 @@ export class PrinterLink extends EventEmitter {
   }
   /** Point the link at a (new) printer address. Closes any current session; never counts as being kicked. */
   setTarget(ip) {
-    this.o.ip = ip; this.held = null; this.kicks = []; this.release = null;
-    // Coming back from Disconnect: take the lock again so the direct command line can't use the printer at the same time.
+    // Coming back from Disconnect: take the lock again first (it throws if the command line holds it), so nothing
+    // changes unless we really get the printer.
     if (!this.freeLock) this.freeLock = takeLock(this.o.lockFile, "Another Holdfast bridge or command");
+    this.o.ip = ip; this.held = null; this.kicks = []; this.release = null;
     if (this.s) { this.retargeted = true; try { this.s.close(); } catch {} }
     this.wake?.();
   }

@@ -44,7 +44,7 @@ export const PROMPTS = [
   { name: "check-print", title: "Check on my print", description: "How the print is going, with a live photo.",
     text: () => "Check on my 3D print with Holdfast. Call get_status, then get_camera_image (light auto). Tell me in two or three plain sentences how it's going: layer, time left, resin temperature in °F. If anything looks wrong (a problem, a peel spike, resin far below 77 °F, nothing on the plate in the photo), say so plainly and offer to pause." },
   { name: "start-print", title: "Start a print", description: "Check a file, ask the owner, follow the start.", arguments: [{ name: "file", description: "A .pp1 path or a file already in Holdfast", required: false }],
-    text: ({ file }) => `I want to start a print${file ? ` of ${file}` : ""}. Using Holdfast: ${file && file.includes("/") ? "add_file that path" : "list_files and find the file (ask me which if it's unclear)"}. Tell me the report in plain words and flag weak bottom layers. If the printer is busy or the vat lock is on, explain what I need to do first. Then request_start and give me the link. Remind me the checklist covers a clean, tight plate, a clean vat with no cured bits, stirred resin past the minimum line, and the lid closed. Then follow it with get_request (wait_seconds 60) and tell me when the first layer is under way.` },
+    text: ({ file: f }) => { const file = typeof f === "string" ? f.slice(0, 300) : ""; return `I want to start a print${file ? ` of ${file}` : ""}. Using Holdfast: ${file && file.includes("/") ? "add_file that path" : "list_files and find the file (ask me which if it's unclear)"}. Tell me the report in plain words and flag weak bottom layers. If the printer is busy or the vat lock is on, explain what I need to do first. Then request_start and give me the link. Remind me the checklist covers a clean, tight plate, a clean vat with no cured bits, stirred resin past the minimum line, and the lid closed. Then follow it with get_request (wait_seconds 60) and tell me when the first layer is under way.`; } },
   { name: "print-finished", title: "My print finished", description: "Look at the end photo together. Never assumes success.",
     text: () => "My print says it finished. Using Holdfast: get_status, then get_print_report for the last print. Look at the end photo and describe what you see on the plate. Do not call it a success: ask me \"Did it stick?\" and wait for my answer in the Holdfast app. Only after I say it held, walk me through after-print steps one at a time: gloves on, remove the part with the plastic scraper, wash in alcohol, dry, then cure." },
   { name: "print-failed", title: "My print failed", description: "Make it safe, find out why, fix the next one.",
@@ -104,7 +104,7 @@ export function badArgs(schema, args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
   for (const k of schema.required || []) if (args[k] === undefined) return `${k} is required`;
   for (const [k, v] of Object.entries(args)) {
-    const s = schema.properties?.[k];
+    const s = Object.hasOwn(schema.properties || {}, k) ? schema.properties[k] : null;   // not "toString" and friends
     if (!s) return `unknown argument ${k}`;
     if (s.type === "string" && (typeof v !== "string" || v.length > 4096)) return `${k} must be text`;
     if (s.type === "boolean" && typeof v !== "boolean") return `${k} must be true or false`;
@@ -145,7 +145,7 @@ export function createMcp(ctx) {
   const refuse = (t) => ({ content: [{ type: "text", text: demo() + t }], isError: true });
   // Reading a path on the bridge's own computer is only allowed inside HOLDFAST_IMPORT_DIR, if the owner set one.
   // Otherwise the Holdfast plugin sends the file's bytes from Claude's computer (or POST /api/v1/files).
-  const importDir = process.env.HOLDFAST_IMPORT_DIR ? fs.realpathSync(process.env.HOLDFAST_IMPORT_DIR) : null;
+  const importDir = (() => { if (!process.env.HOLDFAST_IMPORT_DIR) return null; try { return fs.realpathSync(process.env.HOLDFAST_IMPORT_DIR); } catch { ctx.log?.("HOLDFAST_IMPORT_DIR does not exist; Claude can only send files through the plugin"); return null; } })();
   const readPp1 = (p) => {
     if (typeof p !== "string" || !path.isAbsolute(p) || !/\.pp1$/i.test(p)) throw new Error("Give an absolute path to a .pp1 file.");
     if (!importDir) throw new Error("This Holdfast doesn't read files from its own computer. Use the Holdfast plugin, which sends the file from Claude's computer.");

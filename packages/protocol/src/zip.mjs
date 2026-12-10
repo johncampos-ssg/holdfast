@@ -46,7 +46,7 @@ export function readEntry(buf, name, { entries, maxBytes = MAX_ENTRY } = {}) {
   if (e.offset + 30 > buf.length || buf.readUInt32LE(e.offset) !== LOC) throw new Error(`zip entry ${name} damaged`);
   const start = e.offset + 30 + buf.readUInt16LE(e.offset + 26) + buf.readUInt16LE(e.offset + 28);
   if (start + e.compSize > buf.length) throw new Error(`zip entry ${name} damaged`);
-  if (e.size > maxBytes) throw new Error(`zip entry ${name} is too large`);
+  if (e.size > maxBytes || (e.method === 0 && e.compSize > maxBytes)) throw new Error(`zip entry ${name} is too large`);
   const raw = buf.subarray(start, start + e.compSize);
   if (e.method === 0) return Buffer.from(raw);
   if (e.method === 8) {

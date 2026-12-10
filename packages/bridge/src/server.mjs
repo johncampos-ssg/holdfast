@@ -54,6 +54,9 @@ export function createServer(ctx) {
     return !!host && (host === "localhost" || (config.hosts || []).includes(host) || isPrivateCaller(host));
   };
   const decode = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
+  // Behind a local HTTPS proxy (tailscale serve, Caddy on this computer), cookies and links use https.
+  const viaHttps = (req) => req.headers["x-forwarded-proto"] === "https" && /^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress || "");
+  ctx.ownerSetupCode = () => owner.setupCode;
 
   const json = (res, code, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(code, { "Content-Type": "application/json", "Content-Length": b.length, "Cache-Control": "no-store" }); res.end(b); };
   const fail = (res, code, message) => json(res, code, { error: message });
@@ -87,9 +90,10 @@ export function createServer(ctx) {
   const route = (method, pattern, fn, { write = false, agent = false, person = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), fn, write, agent, person });
 
   // ---- the owner (a person) ----
-  route("GET", "/api/v1/owner", (req, res) => json(res, 200, { pinSet: owner.pinSet, signedIn: owner.isOwner(req.headers.cookie), demo: !!config.demo }));
-  for (const [act, fn] of [["pin", (pin) => owner.setPin(pin)], ["unlock", (pin) => owner.unlock(pin)]]) route("POST", `/api/v1/owner/${act}`, async (req, res) => {
-    try { const token = fn((await jsonBody(req)).pin); res.setHeader("Set-Cookie", owner.cookie(token)); store.event("owner", act === "pin" ? "Owner PIN set" : "Owner signed in on a device"); json(res, 200, { ok: true }); }
+  route("GET", "/api/v1/owner", (req, res) => json(res, 200, { pinSet: owner.pinSet, signedIn: owner.isOwner(req.headers.cookie), demo: !!config.demo, needsSetupCode: !owner.pinSet }));
+  for (const [act, fn] of [["pin", (b) => { if (Date.now() < owner.lockedUntil) throw new Error("Too many wrong tries. Wait a minute."); return owner.setPin(b.pin, b.code); }], ["unlock", (b) => owner.unlock(b.pin)]]) route("POST", `/api/v1/owner/${act}`, async (req, res) => {
+    if (req.headers.authorization) return fail(res, 403, "Only a person in the Holdfast app can do this.");
+    try { const token = fn(await jsonBody(req)); res.setHeader("Set-Cookie", owner.cookie(token, { secure: viaHttps(req) })); store.event("owner", act === "pin" ? "Owner PIN set" : "Owner signed in on a device"); json(res, 200, { ok: true }); }
     catch (e) { fail(res, 400, e.message); }
   }, { write: true });
 
@@ -160,7 +164,7 @@ export function createServer(ctx) {
     const name = new URL(req.url, "http://x").searchParams.get("name") || "";
     if (uploading) return fail(res, 429, "Another file is being added. Try again in a moment.");
     uploading++;
-    let buf; try { buf = await body(req, 600e6); } finally { uploading--; }
+    let buf; try { buf = await body(req, 600e6); } catch (e) { return fail(res, e.message === "Too large." ? 413 : 400, e.message === "Too large." ? "That file is over 600 MB." : "The upload stopped."); } finally { uploading--; }
     try { json(res, 200, lib.add(name, buf)); } catch (e) { fail(res, 400, e.message); }
   }, { write: true, agent: true });
   route("GET", "/api/v1/files/:name/preview.png", (req, res, p) => {
@@ -255,7 +259,7 @@ export function createServer(ctx) {
     let msg;
     try { msg = JSON.parse(await body(req, 1e6)); } catch { return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
     // Links Claude gives the owner use https when a local HTTPS proxy (tailscale serve, Caddy) sits in front of us.
-    const proto = req.headers["x-forwarded-proto"] === "https" && isPrivateCaller(req.socket.remoteAddress) && /^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress) ? "https" : "http";
+    const proto = viaHttps(req) ? "https" : "http";
     const [code, out] = await mcp(msg, { host: req.headers.host, agent, proto });
     if (!out) { res.writeHead(code); return res.end(); }
     json(res, code, out);

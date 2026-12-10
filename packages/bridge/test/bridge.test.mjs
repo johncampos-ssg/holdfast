@@ -31,7 +31,7 @@ async function asPerson(go) {
   if (r.status !== 401) return r;
   const j = await r.clone().json().catch(() => ({}));
   if (j.code !== "owner") return r;
-  const s = await fetch(`${base}/api/v1/owner/${j.pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468" }) });
+  const s = await fetch(`${base}/api/v1/owner/${j.pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468", code: (logs.match(/setup code: (\S+)/) || [])[1] }) });
   cookie = (s.headers.get("set-cookie") || "").split(";")[0];
   return go();
 }

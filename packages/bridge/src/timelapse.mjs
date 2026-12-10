@@ -43,12 +43,12 @@ export class Timelapse {
     const pr = this.store.print(id);
     const photo = pr?.photo && path.join(path.dirname(this.dir), "photos", path.basename(pr.photo));
     const copies = [];
-    if (photo && fs.existsSync(photo)) {
-      let n = frames.length;
-      for (let i = 0; i < 48; i++) { const f = path.join(this.framesDir(id), `${String(++n).padStart(5, "0")}.jpg`); fs.copyFileSync(photo, f); copies.push(f); }
-    }
     const out = this.file(id), tmp = `${out}.part.mp4`;
     try {
+      if (photo && fs.existsSync(photo)) {
+        let n = frames.length;
+        for (let i = 0; i < 48; i++) { const f = path.join(this.framesDir(id), `${String(++n).padStart(5, "0")}.jpg`); copies.push(f); fs.copyFileSync(photo, f); }
+      }
       await new Promise((res, rej) => {
         const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-framerate", "24", "-i", path.join(this.framesDir(id), "%05d.jpg"),
           "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp], { stdio: ["ignore", "ignore", "pipe"] });

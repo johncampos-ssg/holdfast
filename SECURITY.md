@@ -13,8 +13,9 @@ GitHub's **Report a vulnerability** button (Security tab), not in a public issue
   a name listed with `--host`. Writes must come from the app's own page (Origin check).
 - **A person, not a program, starts prints.** Approving a start, answering "Did it stick?", setup, connection,
   resume, stop, pairing and agent keys need an owner session, made by typing the owner PIN once on a device
-  (an `HttpOnly`, `SameSite=Strict` cookie). PIN guesses slow down after five wrong tries. Agents (Claude) never
-  see the PIN; their keys are refused on those actions.
+  (an `HttpOnly`, `SameSite=Strict` cookie, `Secure` behind an HTTPS proxy). Choosing the first PIN also needs a
+  one-time setup code that the bridge shows only in its own terminal or service log. Wrong guesses slow down after
+  five tries. Agents (Claude) never see the PIN; their keys are refused on those actions.
 - **Pause is always allowed.**
 - **Only the bridge talks to the printer.** The printer accepts one connection at a time.
 - **Never sent to the printer, whatever the request:** file delete, firmware update, axis moves, release-film reset,

@@ -51,7 +51,7 @@ fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(path.join(config.dataDir, "photos"), { recursive: true });
 const store = openStore(config.dataDir);
 // Forgot the owner PIN? Whoever can run the bridge can clear it; the app then asks for a new one.
-if (a["reset-pin"]) { store.set("owner", { pin: null, sessions: [] }); console.log("Owner PIN cleared. Start Holdfast again and choose a new one in the app."); process.exit(0); }
+if (a["reset-pin"]) { store.set("owner", { pin: null, sessions: [] }); console.log("Owner PIN cleared. Restart Holdfast: it shows a setup code, and the app asks for a new PIN."); process.exit(0); }
 
 // ---- the printer (or the fake one) ----
 // Where the address comes from: --printer (or HOLDFAST_PRINTER), else the one saved by the setup page.
@@ -81,7 +81,7 @@ if (config.demo) {
 
 const model = new Model(store);
 model.s.demo = config.demo;
-model.s.pluginSource = process.env.HOLDFAST_PLUGIN_SOURCE || null;   // where people get the Claude plugin (shown on Connect Claude)
+model.s.pluginSource = process.env.HOLDFAST_PLUGIN_SOURCE || "johncampos-ssg/holdfast";   // where people get the Claude plugin (shown on Connect Claude)
 const savedPrinter = store.get("printer");
 model.s.setup = config.demo ? { configured: true, demo: true, model: "Anycubic Photon P1" } : { configured: !!ip, address: ip, model: savedPrinter?.model ?? null };
 const envMs = (k) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : undefined);   // test-only timing overrides
@@ -157,8 +157,13 @@ const setup = {
   },
 };
 
-const server = createServer({ model, link, camera, store, lib, requests, push, config, log, endPhoto, timelapse, setup });
-server.listen(config.port, config.listen, () => log(`Holdfast is listening on http://${config.listen}:${config.port}`));
+const ctx = { model, link, camera, store, lib, requests, push, config, log, endPhoto, timelapse, setup };
+const server = createServer(ctx);
+server.listen(config.port, config.listen, () => {
+  log(`Holdfast is listening on http://${config.listen}:${config.port}`);
+  // Shown only here (this terminal, or the service log): it proves the person choosing the PIN can see this computer.
+  if (ctx.ownerSetupCode?.()) log(`First time? In the app, choose your owner PIN with this setup code: ${ctx.ownerSetupCode()}`);
+});
 // Demo: the demo part is made once (it takes a few seconds) and kept, before connecting.
 if (demoLoop && !lib.get("demo-part.pp1")) lib.add("demo-part.pp1", demoLoop.demoPp1());
 // Still disconnected from before a restart? Stay that way until a person reconnects (or the timer runs out).

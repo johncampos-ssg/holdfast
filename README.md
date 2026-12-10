@@ -25,7 +25,7 @@ endorsed by Anycubic.
 Needs [Node.js](https://nodejs.org) 24 or newer, `openssl`, and (for the camera and time-lapses) `ffmpeg`.
 
 ```
-git clone <repository URL> holdfast
+git clone https://github.com/johncampos-ssg/holdfast.git
 cd holdfast
 node packages/bridge/src/main.mjs --demo
 ```
@@ -49,9 +49,10 @@ one. There is nothing to install: Holdfast has no dependencies.
    page: type the printer's address, press **Check**, then **Use this printer**. A check only asks the printer what it
    is, so it never takes the printer's one connection.
 5. The first time you approve a print, answer "Did it stick?" or change a setting, the app asks you to **choose an
-   owner PIN**. You type it once on each phone or computer. It keeps other programs on your network, Claude
-   included, from starting prints. **Pause never needs it.** Forgot it? Stop the bridge and run it once with
-   `--reset-pin`.
+   owner PIN**. Choosing it needs the **setup code** the bridge printed when it started (in its terminal, or in its
+   service log), which proves you can reach that computer. After that you type only the PIN, once on each phone or
+   computer. It keeps other programs on your network, Claude included, from starting prints. **Pause never needs
+   it.** Forgot it? Stop the bridge, run it once with `--reset-pin`, and start it again for a new setup code.
 
 The printer allows one app at a time. While Holdfast is connected, the Anycubic app and slicer can't reach it over
 LAN; use **Disconnect** at the bottom of the app when you need them.
@@ -97,7 +98,7 @@ printer  <-- one connection -->  bridge  <-- your private network -->  phone / d
 **With the plugin (recommended).** In Claude Code:
 
 ```
-/plugin marketplace add <owner>/holdfast
+/plugin marketplace add johncampos-ssg/holdfast
 /plugin install holdfast@holdfast
 ```
 

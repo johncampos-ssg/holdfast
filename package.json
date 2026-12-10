@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "description": "Watch and run a resin printer on your own network. Honest about the end of a print.",
   "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/johncampos-ssg/holdfast.git" },
+  "homepage": "https://github.com/johncampos-ssg/holdfast#readme",
+  "bugs": "https://github.com/johncampos-ssg/holdfast/issues",
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {

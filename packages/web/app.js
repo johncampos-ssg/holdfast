@@ -22,33 +22,40 @@ async function api(path, body, { method, retried } = {}) {
 }
 
 // ---------------- the owner PIN ----------------
+let pinAsk = null;   // one PIN prompt at a time; a second action waits for the same one
 function askPin(pinSet) {
-  const dlg = $("#pin-dlg"), err = $("#pin-error"), form = $("#pin-form");
+  if (pinAsk) return pinAsk;
+  const dlg = $("#pin-dlg"), err = $("#pin-error"), form = $("#pin-form"), ok = $("#pin-ok");
   $("#pin-h").textContent = pinSet ? "Enter your owner PIN" : "Choose an owner PIN";
   $("#pin-why").textContent = pinSet
     ? "Starting prints, answering \"Did it stick?\" and changing settings need the owner's PIN, once on each device. Claude never gets it."
     : "Pick 4 to 8 digits. You'll type it once on each phone or computer you use. It keeps other programs on your network, Claude included, from starting prints. Pause never needs it.";
-  $("#pin-2-wrap").hidden = pinSet; $("#pin-1").value = ""; $("#pin-2").value = ""; err.hidden = true;
+  $("#pin-2-wrap").hidden = pinSet; for (const id of ["#pin-1", "#pin-2", "#pin-code"]) $(id).value = "";
+  err.hidden = true; ok.disabled = false;
+  dlg.returnValue = "";   // showModal() keeps the last close value; Escape must count as cancel
   dlg.showModal(); $("#pin-1").focus();
-  return new Promise((resolve, reject) => {
+  pinAsk = new Promise((resolve, reject) => {
     const say = (t) => { err.hidden = false; err.textContent = t; };
     const onSubmit = async (e) => {
       if (e.submitter?.value === "cancel") return;   // the dialog closes; onClose rejects
       e.preventDefault();
-      const pin = $("#pin-1").value.trim();
+      const pin = $("#pin-1").value.trim(), code = $("#pin-code").value.trim().toUpperCase();
       if (!/^\d{4,8}$/.test(pin)) return say("Use 4 to 8 digits.");
       if (!pinSet && pin !== $("#pin-2").value.trim()) return say("The two PINs don't match.");
+      if (!pinSet && !code) return say("Type the setup code shown where Holdfast was started.");
+      ok.disabled = true;
       try {
-        const r = await fetch(`/api/v1/owner/${pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin }) });
+        const r = await fetch(`/api/v1/owner/${pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin, code }) });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) return say(j.error || "That didn't work.");
+        if (!r.ok) { ok.disabled = false; return say(j.error || "That didn't work."); }
         done(); dlg.close("ok"); resolve();
-      } catch { say("Can't reach Holdfast."); }
+      } catch { ok.disabled = false; say("Can't reach Holdfast."); }
     };
     const onClose = () => { if (dlg.returnValue !== "ok") { done(); reject(new Error("Cancelled: that needs the owner PIN.")); } };
-    const done = () => { form.onsubmit = null; dlg.onclose = null; };
+    const done = () => { form.onsubmit = null; dlg.onclose = null; pinAsk = null; };
     form.onsubmit = onSubmit; dlg.onclose = onClose;
   });
+  return pinAsk;
 }
 
 let S = null;            // latest snapshot
@@ -450,7 +457,10 @@ function openApproval(req) {
   $("#ap-typed-wrap").hidden = !d.needsTypedName; $("#ap-typed").value = "";
   $("#ap-error").hidden = true;
   if (S?.vatLock?.on) { $("#ap-error").hidden = false; $("#ap-error").textContent = `Vat lock: ${S.vatLock.reason}`; }
+  // Every approval opens on the request's own options (safe unless asked otherwise), never on last time's choice.
+  $("#approve-form").preset.value = d.preset || "safe";
   syncHold();
+  $("#approve").returnValue = "";   // so Escape isn't mistaken for last time's answer
   $("#approve").showModal();
 }
 function ready() { const boxes = $$("#ap-checklist input"); return boxes.length && boxes.every((b) => b.checked) && ($("#ap-typed-wrap").hidden || $("#ap-typed").value.trim() === $("#ap-file").textContent); }

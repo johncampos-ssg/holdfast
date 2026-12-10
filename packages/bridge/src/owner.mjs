@@ -10,7 +10,16 @@ export const COOKIE = "hf_owner";
 
 export class Owner {
   /** demo: the pretend printer needs no PIN. */
-  constructor(store, { demo = false } = {}) { this.store = store; this.demo = demo; this.fails = 0; this.lockedUntil = 0; }
+  constructor(store, { demo = false } = {}) {
+    this.store = store; this.demo = demo; this.fails = 0; this.lockedUntil = 0;
+    // Until a PIN exists, choosing one needs a setup code shown only where the bridge was started (its terminal or
+    // its service log), so another program on the network can't choose the PIN first.
+    this.setupCode = null;
+    if (!demo && !this.pinSet) {
+      const A = "ACDEFGHJKMNPQRTUVWXY34679", pick = () => Array.from(crypto.randomBytes(3), (b) => A[b % A.length]).join("");
+      this.setupCode = `${pick()}-${pick()}`;
+    }
+  }
   get data() { return this.store.get("owner", { pin: null, sessions: [] }); }
   get pinSet() { return !!this.data.pin; }
   static valid(pin) { return /^\d{4,8}$/.test(String(pin ?? "")); }
@@ -28,10 +37,17 @@ export class Owner {
   }
 
   /** First time only: choose the PIN. Returns a session token for this device. */
-  setPin(pin) {
+  setPin(pin, code) {
     if (this.pinSet) throw new Error("An owner PIN is already set.");
+    const want = this.setupCode ?? "", got = String(code ?? "").trim().toUpperCase();
+    if (!want || got.length !== want.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) {
+      this.fails++;
+      if (this.fails >= 5) this.lockedUntil = Date.now() + Math.min(3600e3, 30000 * 2 ** (this.fails - 5));
+      throw new Error("That setup code isn't right. It's shown where Holdfast was started.");
+    }
     if (!Owner.valid(pin)) throw new Error("Use 4 to 8 digits.");
     this.store.set("owner", { pin: this.hash(pin), sessions: [] });
+    this.setupCode = null; this.fails = 0;
     return this.newSession();
   }
   /** Type the PIN on a new device. Wrong guesses slow down: after 5, a wait that doubles each time (up to an hour). */
@@ -55,5 +71,5 @@ export class Owner {
     const h = Buffer.from(sha(m[1]), "hex");
     return (this.data.sessions || []).some((s) => crypto.timingSafeEqual(Buffer.from(s.hash, "hex"), h));
   }
-  cookie(token) { return `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`; }
+  cookie(token, { secure = false } = {}) { return `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure ? "; Secure" : ""}`; }
 }

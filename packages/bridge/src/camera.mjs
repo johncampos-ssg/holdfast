@@ -97,11 +97,11 @@ export class Camera {
     if (!this.hasFfmpeg) { res.writeHead(503, { "Content-Type": "text/plain" }); return res.end("The camera needs ffmpeg on the bridge computer."); }
     if (this.viewers.size >= 8) { res.writeHead(503, { "Content-Type": "text/plain" }); return res.end("Too many people are watching the camera right now."); }
     res.writeHead(200, { "Content-Type": `multipart/x-mixed-replace; boundary=${BOUNDARY}`, "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
-    this.viewers.add(res);
+    this.viewers.add(res); res.on("error", () => this.viewers.delete(res));
     req.on("close", () => { this.viewers.delete(res); this.publish(); this.release(); });
     this.publish();
     await this.ensure().catch(() => {});
-    if (this.frame && Date.now() - this.frameAt < 5000) this.onFrameTo(res, this.frame);
+    if (this.viewers.has(res) && this.frame && Date.now() - this.frameAt < 5000) this.onFrameTo(res, this.frame);
   }
   onFrameTo(res, jpg) { res.write(`--${BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpg.length}\r\n\r\n`); res.write(jpg); res.write("\r\n"); }
 
