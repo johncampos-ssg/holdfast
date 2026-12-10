@@ -1,10 +1,11 @@
 // First-run setup: the person turns on LAN mode on the printer, types its address, and Holdfast checks it.
 // A check only asks GET /info ("who are you?"). It needs no login and doesn't take the printer's one connection,
 // so it can't knock another app off.
-import { getInfo, HTTP_PORT } from "../../protocol/src/index.mjs";
+import { getInfo, HTTP_PORT, PROVEN } from "../../protocol/src/index.mjs";
 
+// Holdfast is built for one printer: the Anycubic Photon P1. Other models, including other Anycubic printers, are
+// refused: their commands and reports differ, and nobody has tested them.
 const MODELS = { 131: "Anycubic Photon P1", 132: "Anycubic Photon P1 Max" };
-const TESTED = new Set([131]);
 
 /** Why this address can't be a printer on a home network, or null if it can. Hostnames are refused on purpose. */
 export function addressProblem(address, { allowLoopback = false } = {}) {
@@ -37,7 +38,6 @@ export async function checkPrinter(ip, { httpPort = HTTP_PORT } = {}) {
   if (info.ctrlType !== "lan") {
     return { ok: false, reason: "lan-off", ...found, text: `Found ${model}, but LAN mode is off. Turn it on on the printer's screen, then check again.` };
   }
-  if (found.resin === false) return { ok: false, reason: "not-resin", ...found, text: `Found ${model}. That's a filament printer; Holdfast is for resin printers.` };
-  return { ok: true, ...found, tested: TESTED.has(modelId),
-    text: TESTED.has(modelId) ? `Found ${model} with LAN mode on.` : `Found ${model} with LAN mode on. Holdfast has only been tested on the Photon P1, so some things may not show.` };
+  if (!PROVEN.modelIds.includes(modelId)) return { ok: false, reason: "other-model", ...found, text: `Found ${model}. Holdfast is made and tested for the Anycubic Photon P1 only, so it won't connect to this printer.` };
+  return { ok: true, ...found, text: `Found ${model} with LAN mode on.` };
 }

@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { redact, sleep } from "../../protocol/src/index.mjs";
+import { redact, sleep, PROVEN } from "../../protocol/src/index.mjs";
 import { openStore } from "./store.mjs";
 import { PrinterLink } from "./link.mjs";
 import { Model } from "./model.mjs";
@@ -81,6 +81,7 @@ if (config.demo) {
 
 const model = new Model(store);
 model.s.demo = config.demo;
+model.s.proven = PROVEN;   // the one printer and firmware Holdfast is tested on; the app says so when yours differs
 model.s.pluginSource = process.env.HOLDFAST_PLUGIN_SOURCE || "johncampos-ssg/holdfast";   // where people get the Claude plugin (shown on Connect Claude)
 const savedPrinter = store.get("printer");
 model.s.setup = config.demo ? { configured: true, demo: true, model: "Anycubic Photon P1" } : { configured: !!ip, address: ip, model: savedPrinter?.model ?? null };

@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 import {
   HTTP_PORT as DEFAULT_HTTP_PORT, CAMERA_PORT, SAFE_NAME, wifiWord, cToF, codeText, redact,
   checkLocalPp1, bottomCheck, previewPng, getInfo, openSession, listFiles, currentTaskId, readProps,
-  queryAll, takeLock, sleep, uploadFile, startPrint,
+  queryAll, takeLock, sleep, uploadFile, startPrint, PROVEN,
 } from "../src/index.mjs";
 
 const defaultStateDir = () => process.platform === "darwin"
@@ -123,7 +123,7 @@ try {
     const ip = args[0] || die("usage: find <ip>");
     const info = await getInfo(ip, HTTP_PORT);
     say(`model: ${info.modelName ?? "?"} (id ${info.modelId ?? "?"}), LAN mode: ${info.ctrlType === "lan" ? "on" : info.ctrlType ?? "?"}`);
-    if (!/photon p1/i.test(info.modelName || "")) die("That doesn't look like a Photon P1 - not saved.");
+    if (!PROVEN.modelIds.includes(Number(info.modelId))) die("That isn't an Anycubic Photon P1, the only printer this tool is made and tested for - not saved.");
     fs.mkdirSync(STATE_DIR, { recursive: true });
     fs.writeFileSync(PRINTER, JSON.stringify({ ip, modelId: info.modelId, saved: new Date().toISOString() }, null, 2), { mode: 0o600 });
     say(`saved the printer's address in ${PRINTER}`);

@@ -1,7 +1,7 @@
 // The one long-lived connection to the printer, with patient reconnect rules and a command queue.
 // Only this file opens a printer session. Everything else asks it.
 import { EventEmitter } from "node:events";
-import { openSession, queryAll, sleep, takeLock, redact } from "../../protocol/src/index.mjs";
+import { openSession, queryAll, sleep, takeLock, redact, PROVEN } from "../../protocol/src/index.mjs";
 
 const MIN_BACKOFF = 5000, MAX_BACKOFF = 5 * 60000;
 const KICK_WAIT = 60000, KICK_LIMIT = 3, KICK_WINDOW = 2 * 60000;
@@ -57,6 +57,12 @@ export class PrinterLink extends EventEmitter {
       let openedAt = 0;
       try {
         this.s = await openSession(this.o.ip, { httpPort: this.o.httpPort });
+        if (!PROVEN.modelIds.includes(Number(this.s.info.modelId))) {
+          // Only the printer Holdfast is made and tested for. Nothing is sent to any other model.
+          this.s.close(); this.s = null;
+          this.held = "This isn't an Anycubic Photon P1. Holdfast is made and tested for that printer only, so it won't control this one.";
+          continue;
+        }
         openedAt = Date.now();
         backoff = this.o.minBackoff;
         this.setStatus("online");

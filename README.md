@@ -1,13 +1,22 @@
 # Holdfast
 
-Watch and run a resin printer on your own network, from your phone or your desktop.
-Free and open source (Apache-2.0).
+Watch and run an **Anycubic Photon P1** resin printer on your own network, from your phone or your desktop.
+Free and open source (Apache-2.0). Unofficial: not affiliated with or endorsed by Anycubic.
 
-Holdfast works with the **Anycubic Photon P1** in LAN mode. It is an unofficial tool, not affiliated with or
-endorsed by Anycubic.
+## One printer, on purpose
 
-> **Status: early.** Everything works against Holdfast's built-in pretend printer and is covered by tests. Use on a
-> real printer is new: watch your first prints, and keep your hand near Pause.
+Holdfast is made for **one printer: the Anycubic Photon P1, on firmware 5.0.7.5**. That's the printer it was built
+and tested with: a single P1 in a home workshop.
+
+**It is not for Anycubic printers in general.** Not the Photon P1 Max, the Mono or M series, the Kobra, or anything
+else. Setup refuses other models, because their commands and reports differ and nobody has tested them. Other P1
+firmware versions may work but haven't been tested; the app tells you when yours is different.
+
+What has run on that printer: the LAN connection, status and temperatures, the camera, and uploading and starting
+prints with the safety checks, through the command-line tool Holdfast grew from. The full app's always-on connection
+is being proven on it now. Everything is also covered by automated tests against a built-in pretend printer.
+
+> **Status: early.** Watch your first prints, and keep your hand near Pause.
 
 ## What it does
 

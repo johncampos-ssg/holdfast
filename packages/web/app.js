@@ -284,7 +284,7 @@ function renderFacts() {
     row("UV light use", P.usage?.uv != null ? `${P.usage.uv} <small>(unit unknown)</small>` : null),
     row("Time-lapse", S.timelapse?.frames ? `Recording <small>${S.timelapse.frames} frames so far</small>` : S.lastPrint?.timelapse ? "Ready for the last print <small>(Replay)</small>" : "Starts with the next print"),
     row("Printer's videos", P.videos ? `${P.videos.count} on the printer <small>${mb(P.videos.bytes)}. Delete old ones on its screen</small>` : null),
-    row("Firmware", P.firmware ? esc(P.firmware) : null),
+    row("Firmware", P.firmware ? `${esc(P.firmware)}${S.proven && !S.proven.firmware.includes(P.firmware) ? `<small> Holdfast was tested on ${esc(S.proven.firmware.join(", "))} only</small>` : ""}` : null),
     row("Camera", S.camera.available ? (S.camera.live ? `Live <small>${S.camera.viewers} watching</small>` : "Ready") : esc(S.camera.detail)),
   ].join("");
 }

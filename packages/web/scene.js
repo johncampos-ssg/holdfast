@@ -205,7 +205,7 @@ export function createScene(canvas) {
     if (moving) invalidate();
   }
   resize();
-  const api = { setModel, update, resize, invalidate, debug: () => ({ cam: camera.position.toArray().map(Math.round), target: controls.target.toArray().map(Math.round), count: part?.count ?? null, total: info?.voxels.length / 3, plateY: Math.round(carriage.position.y), frameGoal: !!frameGoal, userMoved, lastMode }) };
+  const api = { setModel, update, resize, invalidate };
   return api;
 }
 

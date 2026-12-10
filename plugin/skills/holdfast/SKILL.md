@@ -1,11 +1,12 @@
 ---
 name: holdfast
-description: Use whenever someone asks about their 3D resin printer, a print in progress, starting or sending a print, a finished or failed print, or connecting Claude to Holdfast. Covers the Holdfast tools (status, live photo, pause, files, start requests), how to talk about prints honestly, and what to do after a print or a failure.
+description: Use whenever someone asks about their Anycubic Photon P1 resin printer, a print in progress, starting or sending a print, a finished or failed print, or connecting Claude to Holdfast. Covers the Holdfast tools (status, live photo, pause, files, start requests), how to talk about prints honestly, and what to do after a print or a failure.
 ---
 
 # Holdfast
 
-Holdfast is the owner's app for their resin printer (an Anycubic Photon P1) on their home network. It holds the
+Holdfast is the owner's app for their Anycubic Photon P1 resin printer on their home network. It is made and tested
+for that one printer only; never suggest it for other printers, including other Anycubic models. It holds the
 printer's one connection; the Holdfast app and Claude both go through it, so they work at the same time. Your tools
 come from the `holdfast` MCP server.
 

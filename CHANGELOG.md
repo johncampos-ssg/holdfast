@@ -2,7 +2,8 @@
 
 ## 0.1.0 (unreleased)
 
-First public version.
+First public version. Made and tested for one printer: the Anycubic Photon P1 on firmware 5.0.7.5. Other
+models are refused.
 
 - Watch: live camera, progress, time left, resin temperature in °F, print settings, peel force, the part in 3D.
 - "Did it stick?": the printer's "finished" is never success; an end photo and a vat lock until a person answers.

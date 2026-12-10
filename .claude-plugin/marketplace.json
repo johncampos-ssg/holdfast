@@ -1,12 +1,12 @@
 {
   "name": "holdfast",
-  "description": "Holdfast: watch and run a resin printer on your own network.",
+  "description": "Holdfast: watch and run an Anycubic Photon P1 resin printer on your own network.",
   "owner": { "name": "Holdfast" },
   "plugins": [
     {
       "name": "holdfast",
       "source": "./plugin",
-      "description": "Claude watches your resin printer through Holdfast: status, live photo, pause, and start requests you approve."
+      "description": "Claude watches your Anycubic Photon P1 through Holdfast: status, live photo, pause, and start requests you approve."
     }
   ]
 }

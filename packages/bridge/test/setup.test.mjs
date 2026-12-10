@@ -68,6 +68,16 @@ test("LAN mode off is spotted, and such a printer can't be used", async () => {
   fake.printer.ctrlType = "lan";
 });
 
+test("any printer but the Photon P1 is refused, even another Anycubic model", async () => {
+  fake.printer.modelId = 132;
+  const r = await (await post("/api/v1/setup/check", { address: "127.0.0.1" })).json();
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "other-model");
+  assert.match(r.text, /Photon P1 only/);
+  assert.equal((await post("/api/v1/setup/printer", { address: "127.0.0.1" })).status, 409);
+  delete fake.printer.modelId;
+});
+
 test("a checked printer is used, connected, and remembered after a restart", async () => {
   const r = await (await post("/api/v1/setup/check", { address: "127.0.0.1" })).json();
   assert.equal(r.ok, true);
