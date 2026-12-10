@@ -517,10 +517,23 @@ $("#agent-make").addEventListener("click", async () => {
     loadAgents();
   } catch (err) { flash(err.message); }
 });
+// Browsers only allow the modern clipboard on https pages; on a home network's plain http the older copy command
+// still works (phones included), so one tap always copies.
+function copyText(text) {
+  const t = document.createElement("textarea");
+  t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  document.body.append(t); t.focus(); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch {}
+  t.remove();
+  return ok;
+}
 $("#agent-copy").addEventListener("click", async () => {
-  const text = $("#agent-cmd").textContent;
-  try { await navigator.clipboard.writeText(text); $("#agent-copy").textContent = "Copied"; }
-  catch { getSelection().selectAllChildren($("#agent-cmd")); $("#agent-copy").textContent = "Selected: now copy it"; }
+  const text = $("#agent-cmd").textContent, btn = $("#agent-copy");
+  let ok = false;
+  if (navigator.clipboard && isSecureContext) { try { await navigator.clipboard.writeText(text); ok = true; } catch {} }
+  if (!ok) ok = copyText(text);
+  btn.textContent = ok ? "Copied" : "Couldn't copy: press and hold the text";
+  if (ok) setTimeout(() => (btn.textContent = "Copy"), 2500);
 });
 $("#agents").addEventListener("click", async (e) => {
   const id = e.target.closest("[data-remove-agent]")?.dataset.removeAgent; if (!id) return;
