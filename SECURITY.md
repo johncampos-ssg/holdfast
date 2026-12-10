@@ -12,8 +12,7 @@ GitHub's **Report a vulnerability** button (Security tab), not in a public issue
 - **DNS rebinding and other websites.** Requests must name the bridge by a literal private address, `localhost`, or
   a name listed with `--host`. Writes must come from the app's own page (Origin check).
 - **Agents ask; the person in the app decides.** Agents connect without a key (they say their own name, which the
-  Setup page lists). They can look, pause, switch the light, add files and ask for a start. Approving a start,
-  "Did it stick?", setup, connection, resume and stop come only from the app's own page.
+  Setup page lists). They can look, pause, switch the light, add files and ask for a start. Approving a start, setup, connection, resume and stop come only from the app's own page.
 - **Pause is always allowed.**
 - **Only the bridge talks to the printer.** The printer accepts one connection at a time.
 - **Never sent to the printer, whatever the request:** file delete, firmware update, axis moves, release-film reset,

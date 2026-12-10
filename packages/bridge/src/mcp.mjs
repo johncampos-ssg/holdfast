@@ -12,7 +12,7 @@ const F = (c) => (c == null ? null : Math.round((c * 9) / 5 + 32));
 
 export const INSTRUCTIONS = `Holdfast watches and runs one resin printer (Anycubic Photon P1) on the owner's home network.
 Rules:
-- "Finished" from the printer is never success. After a print, look at the end photo (get_print_report or get_camera_image) and tell the owner what you see; only the owner records whether the part held.
+- When a print finishes, look at the end photo (get_print_report or get_camera_image) and tell the owner what you see on the plate.
 - Pausing is always allowed and always safe. Use pause_print the moment something looks wrong.
 - You can never start, resume or stop a print yourself. request_start asks the owner, who approves in the Holdfast app after a checklist. Then follow it with get_request.
 - Never retry a failed upload or start on your own. Explain what happened and ask the owner.
@@ -29,8 +29,8 @@ export const TOOLS = [
   tool("list_files", "Files: in Holdfast's checked library (default), on the printer, or on its USB stick.", { where: { type: "string", enum: ["library", "printer", "usb"], default: "library" } }, [], READ),
   tool("check_file", "Check a sliced .pp1 file without sending it anywhere: whole zip, bottom layers, exposure, lift speed, layers, height, resin, time. With the Holdfast plugin the path is on the computer Claude runs on.", { path: { type: "string", description: "Absolute path to the .pp1 file" } }, ["path"], READ),
   tool("add_file", "Check a .pp1 file and add it to Holdfast's library (never overwrites). It goes to the printer only after the owner approves a start. With the Holdfast plugin the path is on the computer Claude runs on.", { path: { type: "string", description: "Absolute path to the .pp1 file" }, name: { type: "string", description: "Plain name ending .pp1; defaults to the file's own name" } }, ["path"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
-  tool("list_prints", "Past prints, newest first, with how each ended and the owner's verdict.", { limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } }, [], READ),
-  tool("get_print_report", "One print: settings, peel and temperature summary, how it ended, the owner's verdict, and the end photo.", { print_id: { type: "integer" } }, ["print_id"], READ),
+  tool("list_prints", "Past prints, newest first, with how each ended.", { limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } }, [], READ),
+  tool("get_print_report", "One print: settings, peel and temperature summary, how it ended, and the end photo.", { print_id: { type: "integer" } }, ["print_id"], READ),
   tool("pause_print", "Pause the running print now. Always allowed.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("set_light", "Switch the printer's white camera light.", { on: { type: "boolean" } }, ["on"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("request_start", "Ask the owner to start a library file. Starts nothing: the owner reviews the report, ticks the checklist and holds Start in the Holdfast app. Returns the request id and a link for the owner.", { file: { type: "string" }, preset: { type: "string", enum: ["safe", "smart"], default: "safe" } }, ["file"], { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }),
@@ -45,8 +45,8 @@ export const PROMPTS = [
     text: () => "Check on my 3D print with Holdfast. Call get_status, then get_camera_image (light auto). Tell me in two or three plain sentences how it's going: layer, time left, resin temperature in °F. If anything looks wrong (a problem, a peel spike, resin far below 77 °F, nothing on the plate in the photo), say so plainly and offer to pause." },
   { name: "start-print", title: "Start a print", description: "Check a file, ask the owner, follow the start.", arguments: [{ name: "file", description: "A .pp1 path or a file already in Holdfast", required: false }],
     text: ({ file: f }) => { const file = typeof f === "string" ? f.slice(0, 300) : ""; return `I want to start a print${file ? ` of ${file}` : ""}. Using Holdfast: ${file && file.includes("/") ? "add_file that path" : "list_files and find the file (ask me which if it's unclear)"}. Tell me the report in plain words and flag weak bottom layers. If the printer is busy or the vat lock is on, explain what I need to do first. Then request_start and give me the link. Remind me the checklist covers a clean, tight plate, a clean vat with no cured bits, stirred resin past the minimum line, and the lid closed. Then follow it with get_request (wait_seconds 60) and tell me when the first layer is under way.`; } },
-  { name: "print-finished", title: "My print finished", description: "Look at the end photo together. Never assumes success.",
-    text: () => "My print says it finished. Using Holdfast: get_status, then get_print_report for the last print. Look at the end photo and describe what you see on the plate. Do not call it a success: ask me \"Did it stick?\" and wait for my answer in the Holdfast app. Only after I say it held, walk me through after-print steps one at a time: gloves on, remove the part with the plastic scraper, wash in alcohol, dry, then cure." },
+  { name: "print-finished", title: "My print finished", description: "Look at the end photo together, then the after-print steps.",
+    text: () => "My print finished. Using Holdfast: get_print_report for the last print. Look at the end photo and tell me what you see on the plate. Then walk me through the after-print steps one at a time: gloves on, remove the part with the plastic scraper, wash in alcohol, dry, then cure." },
   { name: "print-failed", title: "My print failed", description: "Make it safe, find out why, fix the next one.",
     text: () => "My print failed. Using Holdfast: get_status, get_camera_image (light on) and get_print_report for the last print. Help me one step at a time: make it safe first (pause if it's still running), then check the vat for a cured layer stuck to the film (free it from below with a plastic scraper only, never metal), filter the resin, and explain the likely cause from the bottom layers, the peel forces and the resin temperature. End with what to change before the next print." },
 ];
@@ -113,7 +113,7 @@ export function createMcp(ctx) {
     if (!st.isFile() || st.size > 600e6) throw new Error("That isn't a .pp1 file Holdfast can read.");
     return fs.readFileSync(real);
   };
-  const reportText = (r) => `${r.layers} layers, ${r.heightMm} mm tall, about ${r.estimateMin} min, ${r.resinMl ?? "?"} mL. Bottom: ${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s. ${r.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${r.bottomWhy.join("; ")}.`}`;
+  const reportText = (r) => `${r.layers} layers, ${r.heightMm} mm tall, about ${r.estimateMin} min, ${r.resinMl ?? "?"} mL. Bottom: ${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s${r.transitionLayers ? `, then ${r.transitionLayers} transition layers stepping down` : ""}. Normal exposure ${r.exposureS} s. ${r.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${r.bottomWhy.join("; ")}.`}`;
   const link_ = (where, id) => `${where.proto || "http"}://${where.host}/?request=${id}`;
 
   const handlers = {
@@ -131,7 +131,7 @@ export function createMcp(ctx) {
       let t;
       if (c.state !== "online") t = `Holdfast isn't connected to the printer (${c.state}${c.detail ? `: ${c.detail}` : ""}).`;
       else if (running) t = `${s.phase === "paused" ? "Paused" : "Printing"} ${j.file}: layer ${j.layer ?? 0}${j.total ? ` of ${j.total} (${j.progress ?? 0}%)` : ""}${j.remainMin != null ? `, about ${Math.round(j.remainMin)} min left` : ""}.`;
-      else if (s.phase === "unchecked") t = `The printer says ${lp?.file ?? "the print"} finished. That isn't success: the owner hasn't checked the plate yet. Look at the end photo and ask them "Did it stick?".`;
+      else if (s.phase === "finished") t = `${lp?.file ?? "The print"} finished. Look at the end photo (get_print_report) and tell the owner what you see on the plate.`;
       else t = `Idle.${lp ? ` Last print: ${lp.file} (${lp.verdict ?? lp.how}).` : ""}`;
       if (st.resinF != null) t += ` Resin ${st.resinF} °F.`;
       if (st.vatLock) t += ` Vat lock on: ${st.vatLock}`;

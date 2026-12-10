@@ -15,8 +15,12 @@ export function fileReport(buf, name) {
   const { size, md5 } = checkPp1Bytes(buf);
   const paras = layerSettings(buf) || [];
   let info = null; try { info = JSON.parse(readEntry(buf, "print_info.json")?.toString("utf8") ?? "null"); } catch {}
-  let bottom = 0; while (bottom < paras.length && Number(paras[bottom].exposure_time) >= 10) bottom++;
-  const normal = paras[bottom] || paras[paras.length - 1] || {};
+  // Bottom layers share the first layer's exposure. Slicers often add transition layers that step down to the normal
+  // exposure; the normal exposure is the last layer's, never one taken from the middle of that ramp.
+  const exp = (x) => Number(x?.exposure_time);
+  let bottom = 0; while (bottom < paras.length && Math.abs(exp(paras[bottom]) - exp(paras[0])) < 0.01) bottom++;
+  const normal = paras[paras.length - 1] || {};
+  let transition = 0; while (bottom + transition < paras.length - 1 && exp(paras[bottom + transition]) > exp(normal) + 0.01) transition++;
   const why = bottomCheck(buf);
   const mach = machineOf(buf);
   const layerMm = Number(paras[1]?.layer_minheight ?? paras[0]?.layer_thickness) || null;
@@ -26,6 +30,7 @@ export function fileReport(buf, name) {
     layerMm,
     heightMm: layerMm && paras.length ? +(layerMm * paras.length).toFixed(2) : null,
     bottomLayers: bottom,
+    transitionLayers: transition,
     bottomExposureS: paras[0] ? Number(paras[0].exposure_time) : null,
     exposureS: normal.exposure_time != null ? Number(normal.exposure_time) : null,
     bottomLiftMmS: paras[0]?.zup_speed != null ? Number(paras[0].zup_speed) : null,

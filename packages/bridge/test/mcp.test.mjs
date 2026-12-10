@@ -51,7 +51,7 @@ test("initialize, and the tool list has no way to approve, delete or move anythi
   const init = (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } })).body.result;
   assert.equal(init.protocolVersion, "2025-06-18");
   assert.equal(init.serverInfo.name, "holdfast");
-  assert.match(init.instructions, /never success/);
+  assert.match(init.instructions, /end photo/);
   assert.equal((await rpc("notifications/initialized")).status, 200);   // has an id here, so it gets an answer
   const tools = (await rpc("tools/list")).body.result.tools.map((t) => t.name);
   assert.equal(tools.length, 13);

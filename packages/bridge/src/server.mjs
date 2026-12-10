@@ -86,7 +86,7 @@ export function createServer(ctx) {
 
   const routes = [];
   // write: needs the app's own Origin (stops other websites). agent: an agent key works too. person: never with an agent
-  // key (approving, verdicts, setup, connection, keys are for the person in the app).
+  // key (approving, setup, connection and the vat check are for the person in the app).
   const route = (method, pattern, fn, { write = false, agent = false, person = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), fn, write, agent, person });
 
 
@@ -183,7 +183,7 @@ export function createServer(ctx) {
   }, { write: true, person: true });
   route("POST", "/api/v1/requests/:id/deny", (req, res, p) => { try { json(res, 200, requests.deny(p.id)); } catch (e) { fail(res, 409, e.message); } }, { write: true });
 
-  // ---- history, verdict, vat ----
+  // ---- history, vat ----
   route("GET", "/api/v1/prints", (req, res) => json(res, 200, store.prints(40)));
   route("GET", "/api/v1/prints/:id", (req, res, p) => { const pr = store.print(Number(p.id)); return pr ? json(res, 200, { ...pr, layers: store.layers(pr.id) }) : fail(res, 404, "No such print."); });
   route("GET", "/api/v1/prints/:id/photo.jpg", (req, res, p) => {
@@ -197,10 +197,6 @@ export function createServer(ctx) {
     if (!ctx.timelapse?.has(id)) return fail(res, 404, "No time-lapse for this print yet.");
     sendFileWithRanges(req, res, ctx.timelapse.file(id), "video/mp4");
   });
-  route("POST", "/api/v1/verdict", async (req, res) => {
-    const { verdict } = await jsonBody(req);
-    try { model.verdict(verdict); json(res, 200, { phase: model.s.phase, vatLock: model.s.vatLock }); } catch (e) { fail(res, 400, e.message); }
-  }, { write: true, person: true });
   route("POST", "/api/v1/vat/checked", (req, res) => { try { model.vatChecked(); json(res, 200, { vatLock: model.s.vatLock }); } catch (e) { fail(res, 409, e.message); } }, { write: true, person: true });
   route("POST", "/api/v1/end-photo", async (req, res) => {
     try { json(res, 200, await ctx.endPhoto(model.s.lastPrint?.id ?? null, { wait: 0 })); } catch (e) { fail(res, 503, e.message); }

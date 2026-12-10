@@ -56,7 +56,7 @@ function connect() {
 
 // ---------------- rendering ----------------
 const HEAD = {
-  idle: "Ready", starting: "Warming up", printing: "Printing", paused: "Paused", unchecked: "Did it stick?", held: "Held",
+  idle: "Ready", starting: "Warming up", printing: "Printing", paused: "Paused", finished: "Finished",
   dropped: "Nothing on the plate", unsure: "Not sure it held", stopped: "Stopped", error: "Ended with an error",
 };
 const CONN = { setup: "Not set up", starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline", kicked: "In use elsewhere", held: "Waiting for you", released: "Disconnected" };
@@ -83,7 +83,7 @@ function render() {
   const last = S.lastPrint;
   const running = j && ["starting", "printing", "paused"].includes(phase);
   $("#file").textContent = running ? j.file : last?.file ? `Last print: ${last.file}` : "Nothing printing";
-  const pct = running ? (j.progress ?? 0) : ["unchecked", "held", "dropped", "unsure", "stopped", "error"].includes(phase) && last?.total ? Math.round((100 * (last.layer || 0)) / last.total) : null;
+  const pct = running ? (j.progress ?? 0) : ["finished", "stopped", "error"].includes(phase) && last?.total ? Math.round((100 * (last.layer || 0)) / last.total) : null;
   $("#pct").textContent = pct == null ? "0" : String(pct);
   $("#big").style.opacity = pct == null ? 0.18 : "";
   $("#layerline").textContent = running && j.total ? `Layer ${j.layer ?? 0} of ${j.total}` : last?.total ? `${last.layer ?? 0} of ${last.total} layers` : " ";
@@ -91,13 +91,19 @@ function render() {
 
   // the four bars
   const bar = (k, frac, text) => { $(`#g-${k}`).textContent = text; $(`.gauge[data-g="${k}"] i`).style.width = `${Math.max(0, Math.min(1, frac || 0)) * 100}%`; };
-  bar("layers", running && j.total ? j.layer / j.total : 0, running && j.total ? `${j.layer ?? 0} / ${j.total}` : "–");
-  bar("time", running && j.elapsedMin != null && j.remainMin != null ? j.elapsedMin / Math.max(1, j.elapsedMin + j.remainMin) : 0, running ? `${fmtMin(j.elapsedMin)} in` : "–");
+  // Between prints, the gauges keep the last print's numbers instead of going blank.
+  const lp = !running ? last : null;
+  const lpMin = lp ? lp.elapsedMin ?? (lp.startedAt && lp.at ? (lp.at - lp.startedAt) / 60000 : null) : null;
+  if (running) bar("layers", j.total ? j.layer / j.total : 0, j.total ? `${j.layer ?? 0} / ${j.total}` : "–");
+  else bar("layers", lp?.total ? (lp.layer ?? 0) / lp.total : 0, lp?.total ? `${lp.layer ?? 0} / ${lp.total}` : "–");
+  if (running) bar("time", j.elapsedMin != null && j.remainMin != null ? j.elapsedMin / Math.max(1, j.elapsedMin + j.remainMin) : 0, `${fmtMin(j.elapsedMin)} in`);
+  else bar("time", lpMin != null ? 1 : 0, lpMin != null ? `${fmtMin(lpMin)} total` : "–");
   const tC = S.temps.resin;
   bar("resin", tC == null ? 0 : (toF(tC) - 59) / (95 - 59), tC == null ? "–" : `${fmtF(tC)} °F`);
   const normal = peel.slice(10).map(([, v]) => Math.abs(v ?? 0));
   const peak = normal.length ? Math.max(...normal) : 0;
-  bar("peel", running && j.peel != null && peak ? Math.abs(j.peel) / peak : 0, running && j.peel != null ? String(j.peel) : "–");
+  const peelNow = running ? j.peel : lp?.peel ?? peel[peel.length - 1]?.[1] ?? null;   // between prints: the last layer's reading
+  bar("peel", peelNow != null && peak ? Math.abs(peelNow) / peak : 0, peelNow != null ? String(peelNow) : "–");
 
   // notices: problems, alerts, requests in progress
   const n = $("#notice");
@@ -118,9 +124,8 @@ function render() {
   $("#change-printer").textContent = "Setup";
   renderConnNote(running);
 
-  // did it stick / vat lock
-  $("#verdict").hidden = phase !== "unchecked";
-  const lock = S.vatLock?.on && phase !== "unchecked";
+  // vat check after a stopped or failed print
+  const lock = S.vatLock?.on;
   $("#vatlock").hidden = !lock;
   if (lock) $("#vat-reason").textContent = S.vatLock.reason;
 
@@ -140,8 +145,8 @@ function renderSlab(running, pct) {
   if (replay && view === "replay") { rv.hidden = false; const want = `/api/v1/prints/${last.id}/timelapse.mp4?f=${encodeURIComponent(last.timelapse)}`; if (!rv.src.endsWith(want)) { rv.src = want; rv.poster = last.photo ? `/api/v1/prints/${last.id}/photo.jpg` : ""; rv.play().catch(() => {}); } }
   else if (!rv.hidden) { rv.pause(); rv.hidden = true; }
   $('.seg [data-view="photo"]').hidden = !photo;
-  // When a print ends, open on the end photo once: it is what answers "Did it stick?".
-  if (photo && phase === "unchecked" && shownPhotoFor !== last.photo) { shownPhotoFor = last.photo; setView("photo"); }
+  // When a print ends, open on the end photo once: it shows how the plate came out.
+  if (photo && phase === "finished" && shownPhotoFor !== last.photo) { shownPhotoFor = last.photo; setView("photo"); }
   if (!photo && view === "photo") setView("3d");
   const ep = $("#endphoto");
   if (photo && view === "photo") { ep.hidden = false; const want = `/api/v1/prints/${last.id}/photo.jpg?f=${encodeURIComponent(last.photo)}`; if (!ep.src.endsWith(want)) ep.src = want; }
@@ -161,7 +166,7 @@ function renderSlab(running, pct) {
       .then((m) => { scene.setModel(m); sceneModelFor = m ? file : `none:${file}`; render(); })
       .catch(() => { scene.setModel(null); sceneModelFor = `none:${file}`; });
   }
-  const mode = running ? (phase === "paused" ? "paused" : "printing") : ["unchecked", "held", "unsure"].includes(phase) ? "finished" : "idle";
+  const mode = running ? (phase === "paused" ? "paused" : "printing") : phase === "finished" ? "finished" : "idle";
   scene.update({ mode, layer: running ? j.layer : mode === "finished" ? last?.layer ?? last?.total : 0, total: running ? j.total : last?.total, layerMm: j?.layerMm });
 }
 
@@ -274,8 +279,6 @@ $("#pause").addEventListener("pointerdown", async (e) => {   // answers on press
   try { await api("/print/pause", {}); } catch (err) { flash(err.message); btn.disabled = false; btn.textContent = "Pause"; }
 });
 $("#pause").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.dispatchEvent(new PointerEvent("pointerdown")); } });
-for (const b of $$("[data-verdict]")) b.addEventListener("click", async () => { try { await api("/verdict", { verdict: b.dataset.verdict }); } catch (err) { flash(err.message); } });
-$("#retake").addEventListener("click", async (e) => { e.currentTarget.disabled = true; try { await api("/end-photo", {}); $("#endphoto").src = `${$("#endphoto").src.split("?")[0]}?t=${Date.now()}`; } catch (err) { flash(err.message); } e.currentTarget.disabled = false; });
 $("#vat-ok").addEventListener("change", (e) => ($("#vat-done").disabled = !e.currentTarget.checked));
 $("#vat-done").addEventListener("click", async () => { try { await api("/vat/checked", {}); $("#vat-ok").checked = false; } catch (err) { flash(err.message); } });
 // The connection is one quiet line at the bottom. Disconnecting during a print asks once more, because
@@ -399,7 +402,7 @@ function openApproval(req) {
   $("#ap-file").textContent = file;
   $("#ap-preview").src = `/api/v1/files/${encodeURIComponent(file)}/preview.png`;
   const row = (k, v) => (v == null ? "" : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
-  $("#ap-report").innerHTML = [row("Layers", r.layers), row("Height", r.heightMm && `${r.heightMm} mm`), row("Bottom", r.bottomLayers != null && `${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s`),
+  $("#ap-report").innerHTML = [row("Layers", r.layers), row("Height", r.heightMm && `${r.heightMm} mm`), row("Bottom", r.bottomLayers != null && `${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s${r.transitionLayers ? `, then ${r.transitionLayers} stepping down` : ""}`),
     row("Exposure", r.exposureS != null && `${r.exposureS} s`), row("Resin", r.resinMl && `${r.resinMl} mL`), row("Time", r.estimateMin && `about ${fmtMin(r.estimateMin)}`)].join("");
   $("#ap-warnings").innerHTML = d.warnings.map((w) => `<li class="${/Weak/.test(w) ? "bad" : ""}">${esc(w)}</li>`).join("");
   const cl = $("#ap-checklist"); cl.innerHTML = "<legend>Before you start</legend>" + d.checklist.map((c, i) => `<label><input type="checkbox" data-i="${i}"> ${esc(c)}</label>`).join("");
@@ -446,8 +449,8 @@ async function loadHistory() {
   $("#history-empty").hidden = list.length > 0;
   const word = { held: "Held", dropped: "Nothing on the plate", unsure: "Not sure" };
   $("#history").innerHTML = list.map((p) => {
-    const st = p.verdict || (p.end_state === "finished" ? "unchecked" : p.end_state || "printing");
-    const label = word[p.verdict] || (p.end_state === "finished" ? "Not checked" : p.end_state === "stopped" ? "Stopped" : p.end_state === "error" ? "Error" : "Printing");
+    const st = p.end_state || "printing";
+    const label = (p.end_state === "finished" ? "Finished" : p.end_state === "stopped" ? "Stopped" : p.end_state === "error" ? "Error" : "Printing");
     return `<li class="hist-item">
       ${p.photo ? `<img class="hist-thumb" src="/api/v1/prints/${p.id}/photo.jpg" alt="End photo of ${esc(p.file)}" loading="lazy">` : `<div class="hist-thumb" aria-hidden="true"></div>`}
       <div><p class="hist-name">${esc(p.file)}</p><p class="hist-meta">${day(p.started_at)}, ${clock(p.started_at)}${p.ended_at ? ` to ${clock(p.ended_at)}` : ""}. ${p.last_layer ?? 0}${p.total_layers ? ` of ${p.total_layers}` : ""} layers.</p>

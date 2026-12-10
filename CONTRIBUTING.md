@@ -11,7 +11,7 @@ anything else.
 - **Never send** file delete, firmware update, axis moves, release-film reset, "ignore warning" or exposure tests to
   the printer. The allowlist in `packages/protocol/src/constants.mjs` is the only way out.
 - **Uploads never overwrite and never retry** on their own.
-- **"Finished" is never success.** After a print, the owner answers "Did it stick?" before the next start.
+- **A stopped or failed print asks for a vat check** before the next start.
 - **Keep the bottom-layer check.** Weak bottom layers need the owner to type the file name.
 
 A change that weakens one of these won't be merged, however convenient.

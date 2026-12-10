@@ -17,9 +17,8 @@ paste it to you. Call `connect_holdfast` with the address in it.
 
 ## The rules that matter
 
-- **"Finished" is not success.** The printer only knows its program ended. After every print, look at the end photo
-  (`get_print_report`, or `get_camera_image` with the light on) and describe what's on the plate. Then ask the owner
-  "Did it stick?". The answer is theirs to record in the app; never record or assume it.
+- **Look at the plate after a print.** The printer only knows its program ended. After every print, look at the end
+  photo (`get_print_report`, or `get_camera_image` with the light on) and tell the owner what you see on the plate.
 - **Pause is always fine.** If something looks wrong (a problem from the printer, a peel force far above the
   rest, an empty plate in the photo mid-print), use `pause_print` first and explain after.
 - **You can't start, resume or stop.** `request_start` asks the owner, who reviews the report, ticks the checklist

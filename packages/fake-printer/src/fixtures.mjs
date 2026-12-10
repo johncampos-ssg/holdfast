@@ -23,9 +23,15 @@ function filler(n) {
   return b;
 }
 
-/** A file with a safe bottom: 6 x 30 s bottom layers lifting at 0.67 mm/s. About 1 MB. */
-export function safePp1({ layers = 120 } = {}) {
-  const paras = Array.from({ length: layers }, (_, i) => ({ layer_index: i, exposure_time: i < 6 ? 30 : 2.5, zup_height: 6, zup_speed: i < 6 ? 0.67 : 3 }));
+/**
+ * A file with a safe bottom: 6 x 30 s bottom layers lifting at 0.67 mm/s. About 1 MB.
+ * ramp: that many transition layers stepping down from 30 s to the normal exposure, as real slicers write.
+ */
+export function safePp1({ layers = 120, ramp = 0, normal = 2.5 } = {}) {
+  const exp = (i) => (i < 6 ? 30 : i < 6 + ramp ? +(30 - ((30 - normal) * (i - 5)) / (ramp + 1)).toFixed(2) : normal);
+  // Like real files, the transition layers lift slowly too (0.7 to 1 mm/s).
+  const lift = (i) => (i < 6 ? 0.67 : i < 6 + ramp ? +(0.67 + (0.33 * (i - 5)) / (ramp + 1)).toFixed(2) : 3);
+  const paras = Array.from({ length: layers }, (_, i) => ({ layer_index: i, exposure_time: exp(i), zup_height: 6, zup_speed: lift(i) }));
   return makeZip({
     "layers_controller.conf": JSON.stringify({ count: layers, paras }),
     "preview_images/preview_2.png": flatPng(80, 60, [91, 61, 245]),

@@ -6,7 +6,7 @@ First public version. Made and tested for one printer: the Anycubic Photon P1 on
 models are refused.
 
 - Watch: live camera, progress, time left, resin temperature in °F, print settings, peel force, the part in 3D.
-- "Did it stick?": the printer's "finished" is never success; an end photo and a vat lock until a person answers.
+- The end of a print: an end photo with the light on, and a vat check after a stopped or failed print.
 - Send: checked `.pp1` uploads (whole file, safe bottom layers, never overwrite), started only after a person ticks a
   checklist and holds Start.
 - Time-lapses recorded by Holdfast, closing on the end photo.

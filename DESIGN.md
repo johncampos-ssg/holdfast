@@ -109,7 +109,7 @@ components:
 
 Holdfast is a tool you glance at from across the room and trust at 2 a.m. The page is quiet paper. The printer lives in one dark slab (3D, live camera, end photo, time-lapse). Progress is a single very thin, very tall number. Colour appears only when the print needs a person, and each colour means exactly one thing.
 
-It is an Operate surface: scanability and honesty beat expression. "Finished" is never shown as success; it is violet and asks "Did it stick?". Brand lives in the precise details: the thin display numerals, hairline ledgers, the UV-violet flash on each new layer.
+It is an Operate surface: scanability and honesty beat expression. When a print finishes, the end photo takes the stage and the headline turns violet. Brand lives in the precise details: the thin display numerals, hairline ledgers, the UV-violet flash on each new layer.
 
 **Key Characteristics:**
 - Hairline sections, never cards; facts are tables or ledgers, never tag clouds or pill bubbles.
@@ -125,7 +125,7 @@ Monochrome paper-and-ink with four state colours that only appear when something
 - **Ink** (#202124 / dark #eef0f2): text, numbers, filled progress bars, primary buttons.
 
 ### State colours (each means exactly one thing)
-- **Check Violet** (#5b3df5 / dark #9d8cff): finished but not yet checked; the "Did it stick?" moment and the UV flash in 3D. Never used as success.
+- **Check Violet** (#5b3df5 / dark #9d8cff): a finished print (the end-photo moment) and the UV flash in 3D. Never used as success.
 - **Paused Amber** (#9a5b00 / dark #e3a64a): paused; settings that differ from the safe profile; the demo label.
 - **Held Green** (#1e7d4f / dark #4cc38a): only after a person says the part held; the connected dot.
 - **Failed Red** (#c2352b / dark #ff7a6e): dropped part, error, blocked file, form errors.
@@ -152,7 +152,7 @@ Monochrome paper-and-ink with four state colours that only appear when something
 
 ### Hierarchy
 - **Display** (200, clamp(7.5rem, 15vw, 14rem), 0.8): the progress percentage. Unit (%) at about a third the size, muted.
-- **Title** (200, clamp(3.5rem, 7vw, 6rem), 0.9, uppercase): page titles (Send a print, Prints, Connect your printer) and "Did it stick?".
+- **Title** (200, clamp(3.5rem, 7vw, 6rem), 0.9, uppercase): page titles (Send a print, Prints, Connect your printer).
 - **Step numeral** (200, 64px, 0.8, muted): the setup steps' numbers.
 - **Heading** (Inter 600, 15–17px): panel and step headings, sentence case.
 - **Body** (Inter 400, 15px, 1.5): prose, max about 60ch.

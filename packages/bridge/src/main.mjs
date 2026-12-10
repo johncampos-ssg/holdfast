@@ -120,7 +120,7 @@ model.on("finished", async ({ printId, file }) => {
   try { photo = (await endPhoto(printId, { wait: config.demo ? 3000 : 45000 })).photo; } catch (e) { log("end photo failed:", e.message); }
   // The time-lapse is built after the end photo, so it can close on it.
   timelapse.build(printId).catch((e) => log(`time-lapse failed: ${e.message}`));
-  push.send({ title: "Did it stick?", body: `${file}: the printer says finished. That isn't the same thing. Look at the photo.`, tag: "finished", url: "/", urgent: true, ...(photo && { image: `/api/v1/prints/${printId}/photo.jpg` }) });
+  push.send({ title: "Print finished", body: `${file} finished. Have a look at the plate.`, tag: "finished", url: "/", urgent: true, ...(photo && { image: `/api/v1/prints/${printId}/photo.jpg` }) });
 });
 const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you", "agent-ask": "Claude is asking" };
 model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KINDS[al.kind], body: al.text, tag: al.kind, url: "/" }); });
@@ -173,10 +173,9 @@ if (demoLoop) {
     const free = !demoLoop.fake.printer.job && demoLoop.fake.printer.state === "free";
     if (free && link.online) {
       // After a finish, answer "held" by itself after a while (only in demo mode), then start the next print.
-      if (model.s.phase === "unchecked" && Date.now() - (model.s.lastPrint?.at || 0) > 90000 / demoLoop.speed) model.verdict("held");
-      if (!["unchecked", "starting", "printing", "paused"].includes(model.s.phase) && !model.s.vatLock.on) {
+      if (!["starting", "printing", "paused"].includes(model.s.phase) && !model.s.vatLock.on) {
         if (Date.now() - (model.s.lastPrint?.at || 0) > 20000 / demoLoop.speed) demoLoop.fake.runPrint({ ...demoLoop.fake.printer.autoStart, filename: "demo-part.pp1" });
-      } else if (model.s.vatLock.on && model.s.phase !== "unchecked") model.vatChecked();
+      } else if (model.s.vatLock.on) model.vatChecked();
     }
   };
   setInterval(() => tick().catch(() => {}), 3000);

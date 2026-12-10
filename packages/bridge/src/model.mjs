@@ -1,11 +1,11 @@
-// The bridge's own view of the printer, built from the printer's reports. The printer's word "finished" maps to
-// "finished, not checked" and never to success: only a person's verdict says the part held.
+// The bridge's own view of the printer, built from the printer's reports. When a print ends, the app shows the end
+// photo; "finished" means the printer's program ended, so the owner looks at the plate.
 import { EventEmitter } from "node:events";
 import { codeText, wifiWord } from "../../protocol/src/index.mjs";
 
 // Phases (the app's states):
-//   idle | starting | printing | paused | unchecked | held | dropped | unsure | stopped | error
-// "unchecked" = the printer says finished; nobody has looked yet. Vat lock blocks the next start until answered.
+//   idle | starting | printing | paused | finished | stopped | error
+// After a stopped or failed print, the vat lock asks for a vat check before the next start.
 const ACTIVE = new Set(["starting", "printing", "paused"]);
 
 export class Model extends EventEmitter {
@@ -19,13 +19,16 @@ export class Model extends EventEmitter {
       options: [],
       temps: { resin: null, target: null, at: null },
       job: null,
-      phase: saved.phase ?? "idle",
-      vatLock: saved.vatLock ?? { on: false, reason: "" },
+      // Older versions had "Did it stick?" states; they become plain "finished", and their lock goes.
+      phase: ["unchecked", "held", "dropped", "unsure"].includes(saved.phase) ? "finished" : saved.phase ?? "idle",
+      vatLock: /Did it stick|Not sure it held|Nothing on the plate/.test(saved.vatLock?.reason || "") ? { on: false, reason: "" } : saved.vatLock ?? { on: false, reason: "" },
       lastPrint: saved.lastPrint ?? null,
       camera: { available: true, live: false, viewers: 0, detail: "" },
       alerts: [],
     };
     this.printId = saved.printId ?? null;
+    // Prints saved before Holdfast kept their start time: take it from the print history.
+    if (this.s.lastPrint && this.s.lastPrint.startedAt == null && this.s.lastPrint.id) this.s.lastPrint.startedAt = store.print(this.s.lastPrint.id)?.started_at ?? null;
     this.tempHistory = [];   // [[t, c]] last 3 hours
     this.peel = this.printId ? store.layers(this.printId).map((r) => [r.layer, r.peel]) : [];
     this.lastLayer = this.peel.length ? this.peel[this.peel.length - 1][0] : 0;
@@ -182,14 +185,12 @@ export class Model extends EventEmitter {
     const j = this.s.job;
     if (!j) return;
     const at = Date.now();
-    this.s.lastPrint = { id: this.printId, file: j.file, how, at, layer: j.layer, total: j.total };
+    this.s.lastPrint = { id: this.printId, file: j.file, how, at, layer: j.layer, total: j.total, startedAt: j.startedAt ?? null, elapsedMin: j.elapsedMin ?? null, peel: j.peel ?? null };
     if (this.printId) this.store.updatePrint(this.printId, { ended_at: at, end_state: how, last_layer: j.layer ?? null });
     this.s.job = null;
     if (how === "finished") {
-      // Never success. Lock the vat until a person looks.
-      this.s.vatLock = { on: true, reason: "Did it stick? Answer before the next print." };
-      this.setPhase("unchecked");
-      this.alert("finished", `${j.file} says finished. Did it stick?`, { printId: this.printId, needsPhoto: true });
+      this.setPhase("finished");
+      this.alert("finished", `${j.file} finished. Have a look at the plate.`, { printId: this.printId, needsPhoto: true });
       this.emit("finished", { printId: this.printId, file: j.file });
     } else {
       this.s.vatLock = { on: true, reason: how === "stopped" ? "The print was stopped. Check the vat for cured bits before the next print." : "The print ended with an error. Check the vat before the next print." };
@@ -199,23 +200,8 @@ export class Model extends EventEmitter {
     this.persist();
   }
 
-  /** A person's answer to "Did it stick?". */
-  verdict(v) {
-    if (!["held", "dropped", "unsure"].includes(v)) throw new Error("verdict must be held, dropped or unsure");
-    if (ACTIVE.has(this.s.phase)) throw new Error("A print is running. Answer after it ends.");
-    if (!this.s.lastPrint) throw new Error("There's no print to answer for yet.");
-    const id = this.s.lastPrint?.id ?? this.printId;
-    if (id) this.store.updatePrint(id, { verdict: v, verdict_at: Date.now() });
-    if (v === "held") this.s.vatLock = { on: false, reason: "" };
-    else if (v === "dropped") this.s.vatLock = { on: true, reason: "Nothing on the plate: the part may be stuck to the vat film. Take the vat out and check before the next print." };
-    else this.s.vatLock = { on: true, reason: "Not sure it held. Go and look, then check the vat." };
-    this.store.event("verdict", `${this.s.lastPrint?.file ?? "print"}: ${v}`);
-    this.setPhase(v);
-    this.persist(); this.changed();
-  }
   /** A person ticked: vat out, checked for cured bits, resin filtered. */
   vatChecked() {
-    if (this.s.phase === "unchecked") throw new Error("Answer \"Did it stick?\" first.");
     if (ACTIVE.has(this.s.phase)) throw new Error("A print is running.");
     this.s.vatLock = { on: false, reason: "" };
     this.store.event("vat", "Vat checked by a person");

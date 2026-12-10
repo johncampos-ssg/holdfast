@@ -65,7 +65,7 @@ test("connected: the tools and shortcuts come through, and a file goes from Clau
   const tools = (await ask("tools/list")).result.tools.map((t) => t.name);
   assert.equal(tools.length, 14);
   assert.ok((await ask("prompts/list")).result.prompts.some((p) => p.name === "check-print"));
-  assert.match((await ask("prompts/get", { name: "print-finished" })).result.messages[0].content.text, /Did it stick/);
+  assert.match((await ask("prompts/get", { name: "print-finished" })).result.messages[0].content.text, /end photo/);
   assert.match((await call("get_status")).content[0].text, /Idle/);
   const checked = await call("check_file", { path: part });
   assert.match(checked.content[0].text, /Bottom layers look safe/);

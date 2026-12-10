@@ -22,8 +22,8 @@ is being proven on it now. Everything is also covered by automated tests against
 
 - **Watch:** live camera, layer and percent, time left, resin temperature, print settings, peel force per layer, and
   the real part (decoded from the sliced file) growing in 3D.
-- **Honest about the end:** the printer's "finished" is never shown as success. Holdfast photographs the plate and
-  asks you: *did it stick?* The next print can't start until someone answers.
+- **The end of a print:** Holdfast photographs the raised plate with the light on, so you can see how it came out,
+  and keeps a time-lapse of the whole print. After a stopped or failed print it asks you to check the vat first.
 - **Send:** add a sliced `.pp1` file with checks (whole file, safe bottom layers, never overwrite), then start it only
   after a person ticks a checklist and holds Start.
 - **Time-lapse:** Holdfast records its own time-lapse of every print, closing on the end photo.
@@ -106,7 +106,7 @@ printer, so the app and your agent work at the same time.
 
 Agents can check the printer, take camera photos, read past prints, check and add files, switch the light and pause.
 They can only *ask* to start a print; the request appears in the app, and nothing starts until you tick the checklist
-and hold Start. Approving, "Did it stick?" and setup come only from the app's own page, never from an agent.
+and hold Start. Approving a start and setup come only from the app's own page, never from an agent.
 
 Use your agent's app on your computer (Claude Code, Codex, Gemini CLI or a desktop app with MCP); a chat in a web
 browser can't reach your home network.

@@ -102,7 +102,7 @@ main { padding: var(--gap); max-width: 1320px; margin: 0 auto; }
 
 /* phase colours: the headline mark, the number and the bars carry the state */
 body[data-phase="paused"] { --accent: var(--paused); }
-body[data-phase="unchecked"] { --accent: var(--check); }
+body[data-phase="finished"] { --accent: var(--check); }
 body[data-phase="held"] { --accent: var(--held); }
 body[data-phase="dropped"], body[data-phase="error"], body[data-phase="stopped"] { --accent: var(--failed); }
 body[data-conn="offline"] .big, body[data-conn="kicked"] .big, body[data-conn="held"] .big, body[data-conn="released"] .big { color: var(--offline); }
@@ -133,13 +133,9 @@ body[data-conn="offline"] .headline::before, body[data-conn="kicked"] .headline:
 .slab-caption b { color: var(--on-device); font-weight: 500; }
 @media (prefers-reduced-transparency: reduce) { .seg, .chip { backdrop-filter: none; background: #2a2b2e; } }
 
-/* ---------- did it stick? (the one orchestrated moment) ---------- */
-body[data-phase="unchecked"] .stage { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
-.verdict, .vatlock { margin-top: calc(var(--gap) * 1.25); padding: var(--gap); border-radius: var(--r-slab); border: 1px solid var(--line); }
-.verdict { border-color: color-mix(in srgb, var(--check) 45%, var(--line)); background: color-mix(in srgb, var(--check) 6%, var(--paper)); }
-.verdict h2 { font-family: var(--display); font-weight: 200; font-size: clamp(3rem, 6vw, 5.5rem); line-height: 0.9; color: var(--check); text-transform: uppercase; letter-spacing: 0.01em; }
-.verdict p { margin-top: 10px; max-width: 60ch; }
-.verdict-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+/* ---------- the end of a print (the one orchestrated moment: the end photo takes the stage) ---------- */
+body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+.vatlock { margin-top: calc(var(--gap) * 1.25); padding: var(--gap); border-radius: var(--r-slab); border: 1px solid var(--line); }
 .vatlock h2 { font-size: 18px; font-weight: 600; }
 .vatlock p { margin-top: 6px; color: var(--muted); max-width: 62ch; }
 .steps { margin: 14px 0 16px; padding-left: 20px; display: grid; gap: 6px; max-width: 62ch; }
@@ -243,7 +239,7 @@ body[data-phase="unchecked"] .stage { grid-template-columns: minmax(0, 4fr) minm
 .lib-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 .hist-video { margin-top: 12px; width: 100%; max-width: 420px; aspect-ratio: 4 / 3; border-radius: var(--r-ctl); background: var(--device); }
 .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; }
-.badge.held { color: var(--held); } .badge.dropped, .badge.error, .badge.stopped { color: var(--failed); } .badge.unchecked { color: var(--check); } .badge.unsure { color: var(--paused); }
+.badge.held { color: var(--held); } .badge.dropped, .badge.error, .badge.stopped { color: var(--failed); } .badge.finished { color: var(--check); } .badge.unsure { color: var(--paused); }
 .empty { margin-top: 28px; color: var(--muted); max-width: 56ch; }
 
 /* ---------- approval ---------- */
@@ -347,7 +343,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   .tabs a { flex: 1; text-align: center; }
   .btn-pause { grid-column: 2; grid-row: 1; min-height: 40px; }
   main { padding: 16px; }
-  .stage, body[data-phase="unchecked"] .stage { grid-template-columns: 1fr; gap: 20px; }
+  .stage, body[data-phase="finished"] .stage { grid-template-columns: 1fr; gap: 20px; }
   .slab { order: -1; aspect-ratio: 1 / 1; margin: 0 -4px; }
   .big { margin: 16px 0 12px; }
   .gauges { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; margin-top: 24px; }

@@ -21,8 +21,9 @@ the progress (0-100%), the temperature, the print settings and the printer's sta
 printer's "finished" for "the part held".
 
 ## Positioning
-The printer's own app calls a print "finished". Holdfast treats that as "finished, not checked": it photographs the
-raised plate, asks "Did it stick?", and locks the next start until a person answers. It also shows the real part,
+When a print ends, Holdfast photographs the raised plate with the light on and closes its own time-lapse on that
+photo, so the owner sees how it came out. After a stopped or failed print, it asks for a vat check before the next
+start. It also shows the real part,
 decoded from the sliced file's own layers, growing in 3D as layers are reported.
 
 ## Operating Context

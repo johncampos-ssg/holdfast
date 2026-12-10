@@ -79,16 +79,11 @@ test("pause is always allowed while printing", async () => {
   assert.equal((await post("/api/v1/print/resume", { confirm: "resume" })).status, 200);
 });
 
-test("finished is never success: the vat lock blocks the next start until a person answers", async () => {
-  const s = await until(async () => { const s = await get("/api/v1/state"); return s.phase === "unchecked" && s; }, 15000, "finished, not checked");
-  assert.equal(s.vatLock.on, true);
-  const r = await (await post("/api/v1/requests", { file: "part.pp1" })).json();
-  const res = await post(`/api/v1/requests/${r.id}/approve`, { ticked: TICKS });
-  assert.equal(res.status, 409);
-  assert.match((await res.json()).error, /Vat lock/);
-  assert.equal(starts().length, 1);
-  await post("/api/v1/verdict", { verdict: "held" });
-  assert.equal((await get("/api/v1/state")).vatLock.on, false);
+test("a finished print shows as finished, keeps its numbers, and doesn't block the next start", async () => {
+  const s = await until(async () => { const s = await get("/api/v1/state"); return s.phase === "finished" && s; }, 15000, "finished");
+  assert.equal(s.vatLock.on, false, "no lock after a finished print");
+  assert.equal(s.lastPrint.layer, s.lastPrint.total, "the last print's layers are kept for the gauges");
+  assert.ok(s.lastPrint.startedAt, "and its start time, for the total time");
 });
 
 test("a weak-bottom file needs its name typed to start", async () => {
@@ -109,7 +104,7 @@ test("no private values in the bridge's log", () => {
   assert.ok(!/fake-password|FAKE-SERIAL-0000|FAKEDEVICE/.test(logs), logs);
 });
 
-test("a print that ended while the bridge was away is 'not checked', never success", async () => {
+test("a print that ended while the bridge was away shows as finished, with a note to look at the plate", async () => {
   const { Model } = await import("../src/model.mjs");
   const { openStore } = await import("../src/store.mjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holdfast-model-"));
@@ -120,7 +115,7 @@ test("a print that ended while the bridge was away is 'not checked', never succe
   const m2 = new Model(st);                     // the bridge restarts
   assert.equal(m2.s.phase, "printing");
   m2.onMessage({ type: "status", action: "workReport", state: "free" });
-  assert.equal(m2.s.phase, "unchecked");
-  assert.equal(m2.s.vatLock.on, true);
+  assert.equal(m2.s.phase, "finished");
+  assert.ok(m2.s.alerts.some((a) => /wasn.t watching/.test(a.text)));
   st.close(); fs.rmSync(dir, { recursive: true, force: true });
 });

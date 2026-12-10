@@ -15,6 +15,8 @@ import { openStore } from "../src/store.mjs";
 import { Model } from "../src/model.mjs";
 import { badArgs, TOOLS } from "../src/mcp.mjs";
 import { readEntry, makeZip, bottomCheck, buildModel } from "../../protocol/src/index.mjs";
+import { fileReport } from "../src/send.mjs";
+import { safePp1 } from "../../fake-printer/src/index.mjs";
 
 const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/main.mjs");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,6 +64,15 @@ test("a file whose bottom lift speed can't be read is not called safe", () => {
   assert.match(bottomCheck(makeZip({ "layers_controller.conf": JSON.stringify({ paras }) })).join(" "), /lift speed/);
 });
 
+test("the file report reads a stepped-down ramp as transition layers, not as the normal exposure", () => {
+  const r = fileReport(safePp1({ ramp: 8, normal: 2 }), "ramp.pp1");
+  assert.equal(r.bottomLayers, 6);
+  assert.equal(r.bottomExposureS, 30);
+  assert.equal(r.transitionLayers, 8);
+  assert.equal(r.exposureS, 2);
+  assert.equal(r.bottomOk, true);
+});
+
 test("tool arguments are checked against the schema", () => {
   const schema = (n) => TOOLS.find((t) => t.name === n).inputSchema;
   assert.ok(badArgs(schema("list_prints"), { limit: -1 }));
@@ -72,19 +83,17 @@ test("tool arguments are checked against the schema", () => {
   assert.equal(badArgs(schema("list_prints"), { limit: 5 }), null);
 });
 
-test("print records: no duplicate 'finished', no verdict mid-print, no skipping 'Did it stick?'", () => {
+test("print records: no duplicate 'finished' from the printer repeating its last job", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holdfast-model-"));
   const store = openStore(dir), m = new Model(store);
   const rep = (state, extra = {}) => m.onMessage({ type: "print", action: "update", state, data: { filename: "a.pp1", curr_layer: 5, total_layers: 5, ...extra } });
   rep("printing");
-  assert.throws(() => m.verdict("held"), /running/);
   rep("finished");
-  assert.equal(m.s.phase, "unchecked");
-  assert.throws(() => m.vatChecked(), /Did it stick/);
+  assert.equal(m.s.phase, "finished");
   const before = store.prints().length;
   rep("finished"); rep("finished");   // the printer repeats the last job on every query
   assert.equal(store.prints().length, before, "no new print rows");
-  assert.equal(m.s.phase, "unchecked");
+  assert.equal(m.s.phase, "finished");
   store.saveRequest({ id: "r1", kind: "start", file: "a.pp1", createdAt: 1234, status: "pending", detail: {} });
   assert.equal(store.request("r1").createdAt, 1234, "requests keep their time after a restart, so they still expire");
   store.close(); fs.rmSync(dir, { recursive: true, force: true });
@@ -110,8 +119,8 @@ test("DNS rebinding: a website's own name pointed at the bridge is refused", asy
 
 test("a person's actions come only from the app's page, never from an agent or another website", async () => {
   const h = { Host: `127.0.0.1:${port}`, "Content-Type": "application/json" };
-  assert.equal((await req("/api/v1/verdict", { method: "POST", headers: h, body: JSON.stringify({ verdict: "held" }) })).status, 403, "no Origin (an agent): refused");
-  assert.equal((await req("/api/v1/verdict", { method: "POST", headers: { ...h, Origin: "http://evil.example" }, body: JSON.stringify({ verdict: "held" }) })).status, 403);
+  assert.equal((await req("/api/v1/vat/checked", { method: "POST", headers: h, body: "{}" })).status, 403, "no Origin (an agent): refused");
+  assert.equal((await req("/api/v1/vat/checked", { method: "POST", headers: { ...h, Origin: "http://evil.example" }, body: "{}" })).status, 403);
   assert.equal((await req("/api/v1/print/pause", { method: "POST", headers: { ...h, Origin: "http://evil.example" }, body: "{}" })).status, 403, "other websites can't even pause");
 });
 

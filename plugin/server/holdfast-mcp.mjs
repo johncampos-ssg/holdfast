@@ -100,7 +100,7 @@ async function localFile(name, args) {
   const r = await fetch(`${conf.url}/api/v1/${route}?name=${encodeURIComponent(fileName)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: buf, signal: AbortSignal.timeout(300000) });
   const j = await r.json();
   if (!r.ok) return text(j.error || `Holdfast couldn't take that file (HTTP ${r.status}).`, true);
-  const rep = `${j.layers} layers, ${j.heightMm} mm tall, about ${j.estimateMin} min, ${j.resinMl ?? "?"} mL. Bottom: ${j.bottomLayers} × ${j.bottomExposureS} s at ${j.bottomLiftMmS} mm/s. ${j.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${(j.bottomWhy || []).join("; ")}.`}`;
+  const rep = `${j.layers} layers, ${j.heightMm} mm tall, about ${j.estimateMin} min, ${j.resinMl ?? "?"} mL. Bottom: ${j.bottomLayers} × ${j.bottomExposureS} s at ${j.bottomLiftMmS} mm/s${j.transitionLayers ? `, then ${j.transitionLayers} transition layers stepping down` : ""}. Normal exposure ${j.exposureS} s. ${j.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${(j.bottomWhy || []).join("; ")}.`}`;
   return { content: [{ type: "text", text: name === "add_file" ? `Added ${fileName} to Holdfast and checked it. ${rep} It goes to the printer only after the owner approves a start.` : rep }], structuredContent: j };
 }
 
