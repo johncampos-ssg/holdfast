@@ -52,7 +52,8 @@ test("initialize, and the tool list has no way to approve, delete or move anythi
   assert.match(init.instructions, /end photo/);
   assert.equal((await rpc("notifications/initialized")).status, 200);   // has an id here, so it gets an answer
   const tools = (await rpc("tools/list")).body.result.tools.map((t) => t.name);
-  assert.equal(tools.length, 13);
+  assert.equal(tools.length, 11);
+  assert.ok(!tools.includes("request_start"), "agents send files; a person picks what to print");
   for (const bad of tools) assert.doesNotMatch(bad, /approve|delete|verdict|firmware|move|home|exposure/);
 });
 
@@ -66,20 +67,22 @@ test("Claude and the app use the printer at the same time", async () => {
   assert.equal((await get("/api/v1/health")).connection, "online", "no second connection, nobody kicked");
 });
 
-test("an agent can add a file and ask, but only a person can start", async () => {
+test("an agent sends a file: checked, put on the printer, and only a person can start it", async () => {
   assert.equal((await call("check_file", { path: "/etc/passwd.pp1" })).isError, true, "nothing outside the import folder");
   assert.match((await call("list_prints", { limit: -1 })).content[0].text, /whole number/, "arguments are checked against the schema");
   const added = await call("add_file", { path: part });
   assert.equal(added.isError, undefined, JSON.stringify(added));
   assert.match(added.content[0].text, /Bottom layers look safe/);
-  const asked = await call("request_start", { file: "agent-part.pp1" });
-  const id = asked.structuredContent.request_id;
-  assert.match(asked.structuredContent.approveAt, /\?request=/);
-  assert.equal((await get("/api/v1/state")).requests[0].by, "agent", "the app shows Claude's request");
-  // Approving comes only from the app's own page, never from an agent's connection.
-  const approve = await fetch(`${base}/api/v1/requests/${id}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticked: [true, true, true, true] }) });
+  assert.match(added.content[0].text, /going onto the printer now/);
+  assert.doesNotMatch(added.content[0].text, /https?:/, "no link to pass on");
+  await until(() => fake.printer.files.has("agent-part.pp1"), 15000, "the file on the printer");
+  const f = await until(async () => (await get("/api/v1/files")).find((x) => x.name === "agent-part.pp1" && x.onPrinter && !x.sending), 10000, "marked on the printer");
+  assert.equal(f.sendFailed, null);
+  assert.match((await call("add_file", { path: part })).content[0].text, /already on the printer/, "never sent twice");
+  // Starting comes only from the app's own page, never from an agent's connection.
+  const r = await fetch(`${base}/api/v1/requests`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file: "agent-part.pp1" }) });
+  const approve = await fetch(`${base}/api/v1/requests/${(await r.json()).id}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticked: [true, true, true, true] }) });
   assert.equal(approve.status, 403);
-  assert.equal((await call("get_request", { request_id: id })).structuredContent.status, "pending");
   assert.equal(fake.printer.published.filter((x) => x.type === "print" && x.action === "start").length, 0, "nothing started");
   assert.equal((await call("pause_print")).isError, true, "nothing to pause while idle");
 });

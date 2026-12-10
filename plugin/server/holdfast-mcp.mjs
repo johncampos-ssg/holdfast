@@ -48,7 +48,7 @@ async function bridge(method, params, url = conf.url, retried = false) {
     return j.result;
   }
   if (!session || url !== conf.url) {
-    const r = await post(url, "initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: client || { name: "Claude Code (Holdfast plugin)", version: "0.1.6" } });
+    const r = await post(url, "initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: client || { name: "Claude Code (Holdfast plugin)", version: "0.1.7" } });
     session = r.headers.get("mcp-session-id"); await r.json();
   }
   let r = await post(url, method, params, session);
@@ -109,7 +109,7 @@ async function localFile(name, args) {
   const j = await r.json();
   if (!r.ok) return text(j.error || `Holdfast couldn't take that file (HTTP ${r.status}).`, true);
   const rep = describe(j);
-  return { content: [{ type: "text", text: name === "add_file" ? `Added ${fileName} to Holdfast and checked it. ${rep} It goes to the printer only after the owner approves a start.` : rep }], structuredContent: j };
+  return { content: [{ type: "text", text: name === "add_file" ? `Added ${fileName} to Holdfast and checked it. ${rep} ${j.note || "The owner starts prints from Holdfast's Files page."}` : rep }], structuredContent: j };
 }
 
 async function callTool(name, args) {
@@ -133,7 +133,7 @@ async function handle(msg) {
         catch { instructions = `Holdfast at ${conf.url} isn't answering right now. If the owner asks about the printer, say so and suggest checking that the computer running Holdfast is on. Never invent printer status.`; }
       const asked = msg.params?.protocolVersion;
       return reply({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1], capabilities: { tools: { listChanged: true }, prompts: { listChanged: true } },
-        serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.6" }, instructions });
+        serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.7" }, instructions });
     }
     case "ping": return reply({});
     case "tools/list": {

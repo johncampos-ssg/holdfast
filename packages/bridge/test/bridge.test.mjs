@@ -55,6 +55,7 @@ test("the library checks files: whole, safe bottom, and a 3D model", async () =>
 });
 
 test("a start needs every checklist line ticked, then sends ONE start", async () => {
+  await until(async () => (await get("/api/v1/files")).every((f) => !f.sending), 20000, "added files done going onto the printer");
   const r = await (await post("/api/v1/requests", { file: "part.pp1" })).json();
   assert.equal(r.status, "pending");
   const half = await post(`/api/v1/requests/${r.id}/approve`, { ticked: [true, true, false, true] });
@@ -82,6 +83,14 @@ test("a finished print shows as finished, keeps its numbers, and doesn't block t
   assert.equal(s.vatLock.on, false, "no lock after a finished print");
   assert.equal(s.lastPrint.layer, s.lastPrint.total, "the last print's layers are kept for the gauges");
   assert.ok(s.lastPrint.startedAt, "and its start time, for the total time");
+  // The plate is clear: a person says so, Home moves on, and the print stays in the history.
+  assert.equal((await post("/api/v1/plate/cleared", {}, { origin: null })).status, 403, "only from the app's page");
+  assert.equal((await post("/api/v1/plate/cleared", {})).status, 200);
+  const after = await get("/api/v1/state");
+  assert.equal(after.phase, "idle");
+  assert.equal(after.lastPrint.cleared, true);
+  assert.equal(after.peel.length, 0);
+  assert.ok((await get("/api/v1/prints")).length >= 1, "still in Prints");
 });
 
 test("a weak-bottom file needs its name typed to start", async () => {

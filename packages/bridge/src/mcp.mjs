@@ -1,6 +1,6 @@
 // Claude's door into Holdfast: an MCP server built into the bridge (Streamable HTTP at /mcp, JSON responses).
 // It never opens its own connection to the printer. It uses the bridge's one connection, so the app and Claude
-// work at the same time. Agents can look, pause, switch the light and *ask* for a start; only a person approves.
+// work at the same time. Agents can look, pause, switch the light and send files; only a person starts a print.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -14,7 +14,7 @@ export const INSTRUCTIONS = `Holdfast watches and runs one resin printer (Anycub
 Rules:
 - When a print finishes, look at the end photo (get_print_report or get_camera_image) and tell the owner what you see on the plate.
 - Pause only when the owner asks you to. If something looks wrong, tell the owner plainly what you see and let them decide. Never pause to check on a print, and never suggest pausing to look at it.
-- You can never start, resume or stop a print yourself. request_start asks the owner, who approves in the Holdfast app after a checklist. Then follow it with get_request.
+- You can never start, resume or stop a print yourself. add_file checks a file and puts it on the printer (when the printer is free), ready to print. The owner picks what to print from Holdfast's Files page and starts it after a checklist. Don't send the owner links; just tell them it's ready in Holdfast.
 - Never retry a failed upload or start on your own. Explain what happened and ask the owner.
 - Temperatures are in °F. While printing, the P1's heater keeps the resin between about 68 and 86 °F; below 68 °F is worth mentioning, and so is a peel force spike. Between prints, resin above 104 °F should cool to room temperature before the next start.
 - If get_status says DEMO, everything is a pretend printer. Say so; never present demo data as the owner's real printer.`;
@@ -28,13 +28,11 @@ export const TOOLS = [
   tool("get_camera_image", "One live photo from inside the printer. light: auto turns the light on briefly if it is off and puts it back.", { light: { type: "string", enum: ["auto", "on", "off"], default: "auto" } }, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("list_files", "Files: in Holdfast's checked library (default), on the printer, or on its USB stick.", { where: { type: "string", enum: ["library", "printer", "usb"], default: "library" } }, [], READ),
   tool("check_file", "Check a sliced .pp1 file without sending it anywhere: whole zip, bottom layers, exposure, lift speed, layers, height, resin, time. With the Holdfast plugin the path is on the computer Claude runs on.", { path: { type: "string", description: "Absolute path to the .pp1 file" } }, ["path"], READ),
-  tool("add_file", "Check a .pp1 file and add it to Holdfast's library (never overwrites). It goes to the printer only after the owner approves a start. With the Holdfast plugin the path is on the computer Claude runs on.", { path: { type: "string", description: "Absolute path to the .pp1 file" }, name: { type: "string", description: "Plain name ending .pp1; defaults to the file's own name" } }, ["path"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+  tool("add_file", "Check a .pp1 file and send it over: Holdfast keeps it and puts it on the printer when the printer is free (never overwrites). The owner starts prints themselves from Holdfast's Files page. With the Holdfast plugin the path is on the computer Claude runs on.", { path: { type: "string", description: "Absolute path to the .pp1 file" }, name: { type: "string", description: "Plain name ending .pp1; defaults to the file's own name" } }, ["path"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("list_prints", "Past prints, newest first, with how each ended.", { limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } }, [], READ),
   tool("get_print_report", "One print: settings, peel and temperature summary, how it ended, and the end photo.", { print_id: { type: "integer" } }, ["print_id"], READ),
   tool("pause_print", "Pause the running print now. Only when the owner asks you to.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("set_light", "Switch the printer's white camera light.", { on: { type: "boolean" } }, ["on"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
-  tool("request_start", "Ask the owner to start a library file. Starts nothing: the owner reviews the report, ticks the checklist and holds Start in the Holdfast app. Returns the request id and a link for the owner.", { file: { type: "string" }, preset: { type: "string", enum: ["safe", "smart"], default: "safe" } }, ["file"], { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }),
-  tool("get_request", "Follow a start request: pending, approved, denied or expired, then sending and starting. wait_seconds waits for a change (up to 60).", { request_id: { type: "string" }, wait_seconds: { type: "integer", minimum: 0, maximum: 60, default: 0 } }, ["request_id"], READ),
   tool("request_resume", "Ask the owner to resume a paused print. Resuming is done by a person on the printer's screen.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("request_stop", "Ask the owner to stop the print. Stopping is done by a person on the printer's screen.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
 ];
@@ -43,10 +41,10 @@ export const TOOLS = [
 export const PROMPTS = [
   { name: "check-print", title: "Check on my print", description: "How the print is going, with a live photo.",
     text: () => "Check on my 3D print with Holdfast. Call get_status, then get_camera_image (light auto). Tell me in two or three plain sentences how it's going: layer, time left, resin temperature in °F. If anything looks wrong (a problem, a peel spike, resin below 68 °F, nothing on the plate in the photo), say so plainly and let me decide what to do. Don't pause unless I ask." },
-  { name: "start-print", title: "Start a print", description: "Check a file, ask the owner, follow the start.", arguments: [{ name: "file", description: "A .pp1 path or a file already in Holdfast", required: false }],
-    text: ({ file: f }) => { const file = typeof f === "string" ? f.slice(0, 300) : ""; return `I want to start a print${file ? ` of ${file}` : ""}. Using Holdfast: ${file && file.includes("/") ? "add_file that path" : "list_files and find the file (ask me which if it's unclear)"}. Tell me the report in plain words and flag weak bottom layers. If the printer is busy or the vat lock is on, explain what I need to do first. Then request_start and give me the link. Remind me the checklist covers a clean, tight plate, a clean vat with no cured bits, stirred resin past the minimum line, and the lid closed. Then follow it with get_request (wait_seconds 60) and tell me when the first layer is under way.`; } },
+  { name: "start-print", title: "Send a print", description: "Check a file and put it on the printer, ready for you to start.", arguments: [{ name: "file", description: "A .pp1 path or a file already in Holdfast", required: false }],
+    text: ({ file: f }) => { const file = typeof f === "string" ? f.slice(0, 300) : ""; return `I want to print${file ? ` ${file}` : " something"}. Using Holdfast: ${file && file.includes("/") ? "add_file that path" : "list_files and find the file (ask me which if it's unclear)"}. Tell me the report in plain words and flag weak bottom layers. Then tell me it's ready in Holdfast: I start it from the Files page after the checklist (a clean, tight plate, a clean vat with no cured bits, stirred resin past the minimum line, the lid closed). If the printer is busy or the vat lock is on, tell me what I need to do first. Don't send me a link.`; } },
   { name: "print-finished", title: "My print finished", description: "Look at the end photo together, then the after-print steps.",
-    text: () => "My print finished. Using Holdfast: get_print_report for the last print. Look at the end photo and tell me what you see on the plate. Then walk me through the after-print steps one at a time: gloves on, remove the part with the plastic scraper, wash in alcohol, dry, then cure. Remind me to take the vat out and look at the film under it for leaked or cured resin. Remind me to take the vat out and look at the film under it for leaked or cured resin." },
+    text: () => "My print finished. Using Holdfast: get_print_report for the last print. Look at the end photo and tell me what you see on the plate. Then walk me through the after-print steps one at a time: gloves on, remove the part with the plastic scraper, wash in alcohol, dry, then cure. Remind me to take the vat out and look at the film under it for leaked or cured resin, and to tap The plate is clear in Holdfast once the part is off." },
   { name: "print-failed", title: "My print failed", description: "Make it safe, find out why, fix the next one.",
     text: () => "My print failed. Using Holdfast: get_status, get_camera_image (light on) and get_print_report for the last print. Help me one step at a time: if it's still running, ask me whether to pause it, then check the vat for a cured layer stuck to the film (free it from below with a plastic scraper only, never metal), filter the resin, and explain the likely cause from the bottom layers, the peel forces and the resin temperature. End with what to change before the next print." },
 ];
@@ -138,7 +136,6 @@ export function createMcp(ctx) {
     const normal = r.exposureS != null ? ` Normal exposure ${r.exposureS} s.` : "";
     return `${facts || "Checked"}.${bottom}${normal} ${r.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${(r.bottomWhy || []).join("; ")}.`}`;
   };
-  const link_ = (where, id) => `${where.proto || "http"}://${where.host}/?request=${id}`;
 
   const handlers = {
     get_status() {
@@ -176,8 +173,8 @@ export function createMcp(ctx) {
     },
     async list_files({ where = "library" }) {
       if (where === "library") {
-        const files = lib.list().map((f) => ({ name: f.name, sizeMb: +(f.size / 1e6).toFixed(1), onPrinter: f.onPrinter, bottomOk: f.report?.bottomOk ?? null, layers: f.report?.layers ?? null }));
-        return text(files.length ? files.map((f) => `${f.name} (${f.sizeMb} MB${f.bottomOk === false ? ", weak bottom" : ""}${f.onPrinter ? ", on the printer" : ""})`).join("; ") : "The library is empty.", { files });
+        const files = lib.list().map((f) => ({ name: f.name, sizeMb: +(f.size / 1e6).toFixed(1), onPrinter: f.onPrinter, sending: f.sending, sendFailed: f.sendFailed, bottomOk: f.report?.bottomOk ?? null, layers: f.report?.layers ?? null }));
+        return text(files.length ? files.map((f) => `${f.name} (${f.sizeMb} MB${f.bottomOk === false ? ", weak bottom" : ""}${f.onPrinter ? ", on the printer" : f.sending ? ", going onto the printer" : f.sendFailed ? ", didn't reach the printer" : ", in Holdfast"})`).join("; ") : "The library is empty.", { files });
       }
       const out = await link.run((s) => listFiles(s, where === "usb" ? "listUdisk" : "listLocal"));
       return text(`${out.length} file(s) ${where === "usb" ? "on the USB stick" : "on the printer"}.`, { files: out });
@@ -188,7 +185,8 @@ export function createMcp(ctx) {
     },
     add_file({ path: p, name }) {
       const r = lib.add(name || path.basename(p), readPp1(p));
-      return text(`Added and checked. ${reportText(r)} It isn't on the printer yet; it is sent when the owner approves a start.`, r);
+      const s = ctx.sendWhenAdded?.(r.name) ?? { note: "" };
+      return text(`Added and checked. ${reportText(r)} ${s.note}`.trim(), { ...r, ...s });
     },
     list_prints({ limit = 10 }) {
       const prints = store.prints(Math.min(50, limit)).map((p) => ({ id: p.id, file: p.file, started: new Date(p.started_at).toISOString(), ended: p.end_state, layers: p.total_layers }));
@@ -217,19 +215,6 @@ export function createMcp(ctx) {
       await link.run((s) => s.control("light", "light", "control", { type: 3, status: on ? 1 : 0 }));
       model.s.printer.light = on ? 1 : 0; model.changed();   // the app's Light button follows at once
       return text(`Light ${on ? "on" : "off"}.`);
-    },
-    request_start({ file, preset = "safe" }, where) {
-      const r = requests.create({ file: String(file), preset, by: "agent", agentName: agentLabel(where.agentName) });
-      return text(`Asked the owner. Nothing starts until they approve in the Holdfast app: ${link_(where, r.id)}. ${r.detail.warnings.join(" ")} Follow it with get_request.`, { request_id: r.id, status: r.status, approveAt: link_(where, r.id), warnings: r.detail.warnings, checklist: r.detail.checklist });
-    },
-    async get_request({ request_id, wait_seconds = 0 }) {
-      const t0 = Date.now();
-      let r = requests.get(String(request_id));
-      if (!r) return refuse("No such request.");
-      const first = `${r.status}/${r.detail?.step ?? ""}`;
-      while (Date.now() - t0 < Math.min(60, wait_seconds) * 1000 && `${r.status}/${r.detail?.step ?? ""}` === first) { await sleep(1000); r = requests.get(String(request_id)); }
-      const st = { request_id: r.id, file: r.file, status: r.status, step: r.detail?.step ?? null, error: r.detail?.error ?? null };
-      return text(`${r.file}: ${r.status}${st.step ? `, ${st.step}` : ""}${st.error ? ` (${st.error})` : ""}.`, st);
     },
     request_resume(_, where) { model.alert("agent-ask", `${agentLabel(where.agentName)} asks you to resume the paused print. Check the vat and plate, then resume on the printer's screen.`); return text("Asked the owner to resume on the printer's screen."); },
     request_stop(_, where) { model.alert("agent-ask", `${agentLabel(where.agentName)} asks you to stop the print. Stop it on the printer's screen, or press Pause in Holdfast first.`); return text("Asked the owner to stop it on the printer's screen. If it's urgent, pause_print now."); },

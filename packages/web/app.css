@@ -287,6 +287,8 @@ body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minma
 .maint-every li:last-child { padding-right: 0; }
 .maint-every li::before { content: counter(every); font-weight: 600; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 1px; }
 .afterprint { border-color: var(--line); }
+.afterprint-done { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.afterprint-done span { font-size: 13px; color: var(--muted); max-width: 46ch; }
 .panel-note.warn { color: var(--paused); font-weight: 500; }
 #view-health .band-sum { margin-top: 14px; font-size: 15px; max-width: 60ch; }
 #view-health .health { margin-top: calc(var(--gap) * 1.5); border-top: 1px solid var(--line); border-bottom: 0; padding-top: 8px; }
@@ -350,6 +352,18 @@ body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minma
 .lib-check.bad { color: var(--failed); }
 .lib-check.bad::before { background: var(--failed); }
 .lib-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+/* where a file is: on the printer (green), on its way, waiting in Holdfast, or didn't make it (red) */
+.lib-where { margin-top: 6px; font-size: 13px; font-weight: 500; display: flex; gap: 6px; align-items: baseline; color: var(--muted); }
+.lib-where::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; transform: translateY(-1px); background: var(--line); }
+.lib-where.ok { color: var(--ink); } .lib-where.ok::before { background: var(--held); }
+.lib-where.sending::before { background: var(--paused); animation: pulse 1.2s ease-in-out infinite; }
+.lib-where.bad { color: var(--failed); } .lib-where.bad::before { background: var(--failed); }
+@keyframes pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .lib-where.sending::before { animation: none; } }
+.other-files { margin-top: 44px; }
+.other-files h2 { font-size: 15px; font-weight: 600; }
+.other-files > p { margin-top: 4px; font-size: 13px; color: var(--muted); max-width: 62ch; }
+.other-files .library { margin-top: 14px; }
 .hist-video { margin-top: 12px; width: 100%; max-width: 420px; aspect-ratio: 4 / 3; border-radius: var(--r-ctl); background: var(--device); }
 .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; }
 .badge.error, .badge.stopped { color: var(--failed); } .badge.finished { color: var(--check); }

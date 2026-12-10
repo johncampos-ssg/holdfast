@@ -26,7 +26,7 @@
   <nav class="menu" id="menu" aria-label="Sections" hidden>
     <ul>
       <li><a href="/" data-tab="now" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg><span><b>Home</b><small>Progress, camera, temperature, settings</small></span></a></li>
-      <li><a href="/send" data-tab="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4.5M7.5 9 12 4.5 16.5 9M5 14.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4.5"/></svg><span><b>Send</b><small>Add a file and start a print</small></span></a></li>
+      <li><a href="/send" data-tab="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4.5M7.5 9 12 4.5 16.5 9M5 14.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4.5"/></svg><span><b>Files</b><small>Everything ready to print</small></span></a></li>
       <li><a href="/prints" data-tab="prints"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 3.5 8.25 12 12.5l8.5-4.25z"/><path d="m3.5 12.25 8.5 4.25 8.5-4.25M3.5 16.25 12 20.5l8.5-4.25"/></svg><span><b>Prints</b><small>Every print, with its photo and time-lapse</small></span></a></li>
       <li><a href="/health" data-tab="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.2-5.5 4.6 11L16 12h5"/></svg><span><b>Health</b><small>Parts, vat film, storage, Wi-Fi</small></span></a></li>
       <li><a href="/#conns" data-tab="now" data-scroll="conns"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 14.5l5-5M10.6 6.9l1.3-1.3a3.9 3.9 0 0 1 5.5 5.5l-1.3 1.3M13.4 17.1l-1.3 1.3a3.9 3.9 0 0 1-5.5-5.5l1.3-1.3"/></svg><span><b>Connections</b><small>Your printer and your agents</small></span></a></li>
@@ -103,6 +103,10 @@
         <li>Take the vat out and look at the textured film under it for leaked or cured resin.</li>
         <li>Wipe resin off the printer, the lid and the outside of the vat.</li>
       </ol>
+      <div class="afterprint-done">
+        <button class="btn" id="plate-clear" type="button">The plate is clear</button>
+        <span>Home moves on, ready for the next print. The photo and time-lapse stay in Prints.</span>
+      </div>
     </section>
 
     <div class="panels">
@@ -167,19 +171,29 @@
   <!-- ================= SEND ================= -->
   <section class="view" id="view-send" hidden aria-labelledby="send-h">
     <div class="send-head">
-      <h1 id="send-h" class="title">Send a print</h1>
-      <p>Add a sliced <b>.pp1</b> file. Holdfast checks it, keeps a copy, and shows you the part in 3D. Nothing starts until you approve it here.</p>
+      <h1 id="send-h" class="title">Files</h1>
+      <p>Everything ready to print. Files your agent sends show up here and go onto the printer by themselves. Pick one and press Print. Nothing starts until you tick the checklist and hold Start.</p>
     </div>
     <label class="drop" id="drop">
       <input type="file" id="file-input" class="sr" accept=".pp1">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12-4.5 4.5M12 3l4.5 4.5M4 15v4.5h16V15"/></svg>
-      <span class="drop-main">Choose a .pp1 file</span>
+      <span class="drop-main">Add a .pp1 file</span>
       <span class="drop-sub">or drop it here</span>
       <span class="drop-progress" id="drop-progress" hidden><i></i></span>
     </label>
     <p class="form-error" id="send-error" role="alert" hidden></p>
     <ul class="library" id="library"></ul>
-    <p class="empty" id="library-empty" hidden>No files yet. Choose a .pp1 above to see its report and its 3D model.</p>
+    <p class="empty" id="library-empty" hidden>No files yet. Ask your agent to send one, or add a .pp1 above.</p>
+    <div class="other-files" id="usb-wrap" hidden>
+      <h2>On the printer's USB stick</h2>
+      <p>Holdfast can't open files on the stick to check them. Print only ones you sliced with a safe profile.</p>
+      <ul class="library" id="usb-list"></ul>
+    </div>
+    <div class="other-files" id="foreign-wrap" hidden>
+      <h2>On the printer, from other apps</h2>
+      <p>Holdfast didn't send these, so it can't check them and won't start them. Start them on the printer's screen, or add the file here.</p>
+      <ul class="library" id="foreign-list"></ul>
+    </div>
   </section>
 
   <!-- ================= SETUP ================= -->

@@ -31,7 +31,7 @@ export class Model extends EventEmitter {
     // Prints saved before Holdfast kept their start time: take it from the print history.
     if (this.s.lastPrint && this.s.lastPrint.startedAt == null && this.s.lastPrint.id) this.s.lastPrint.startedAt = store.print(this.s.lastPrint.id)?.started_at ?? null;
     this.tempHistory = [];   // [[t, c]] last 3 hours
-    this.peel = this.printId ? store.layers(this.printId).map((r) => [r.layer, r.peel]) : [];
+    this.peel = this.printId && !saved.lastPrint?.cleared ? store.layers(this.printId).map((r) => [r.layer, r.peel]) : [];
     this.lastLayer = this.peel.length ? this.peel[this.peel.length - 1][0] : 0;
     this.t = null;
   }
@@ -203,10 +203,22 @@ export class Model extends EventEmitter {
     this.persist();
   }
 
+  /** A person took the part off the plate: the finished print is done with, and Home moves on to what's next.
+   *  Its photo, time-lapse and numbers stay in the print history. */
+  plateCleared() {
+    if (ACTIVE.has(this.s.phase)) throw new Error("A print is running.");
+    if (this.s.vatLock.on) throw new Error(`Check the vat first: ${this.s.vatLock.reason}`);
+    this.clearLast();
+    this.store.event("plate", "Plate cleared by a person");
+    this.setPhase("idle"); this.persist(); this.changed();
+  }
+  clearLast() { if (this.s.lastPrint) this.s.lastPrint = { ...this.s.lastPrint, cleared: true }; this.peel = []; }
+
   /** A person ticked: vat out, checked for cured bits, resin filtered. */
   vatChecked() {
     if (ACTIVE.has(this.s.phase)) throw new Error("A print is running.");
     this.s.vatLock = { on: false, reason: "" };
+    this.clearLast();
     this.store.event("vat", "Vat checked by a person");
     this.setPhase("idle"); this.persist(); this.changed();
   }

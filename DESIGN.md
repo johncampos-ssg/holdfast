@@ -148,7 +148,7 @@ Monochrome paper-and-ink with four state colours that only appear when something
 
 ### Hierarchy
 - **Display** (200, clamp(7.5rem, 15vw, 14rem), 0.8): the progress percentage. Unit (%) at about a third the size, muted.
-- **Title** (200, clamp(3.5rem, 7vw, 6rem), 0.9, uppercase): page titles (Send a print, Prints, Setup).
+- **Title** (200, clamp(3.5rem, 7vw, 6rem), 0.9, uppercase): page titles (Files, Prints, Setup).
 - **Step numeral** (200, 64px, 0.8, muted): the setup steps' numbers.
 - **Heading** (Inter 600, 15–17px): panel and step headings, sentence case.
 - **Body** (Inter 400, 15px, 1.5): prose, max about 60ch.
@@ -162,7 +162,7 @@ Monochrome paper-and-ink with four state colours that only appear when something
 
 ## Layout
 
-A centred column, max 1320px, side gutter `clamp(16px, 3vw, 32px)`. The Now view is a two-column stage on desktop (readout 5fr, slab 7fr) that stacks under 860px with the slab first. Panels sit in a hairline grid: settings on the left, temperature and peel stacked on the right. The panels are two independent columns balanced by length (recipe and peel left, temperature and printer options right; the peel chart grows to even them). Under them, full-width bands split into hairline columns: Health at a glance (four numbers, "See all") and Connections (printer, agents). The Health page holds the full picture as three ledgers (parts and wear, storage and software, camera and network), then Maintenance: one countdown column per job (a big thin number of days left, a 7px bar of the interval used, amber once due, a quiet Mark done today button) and the after-every-print steps lined up under them. Columns stack under 860px; on phones temperature comes first. Single-task pages (Send, Setup) keep a reading column of about 760px.
+A centred column, max 1320px, side gutter `clamp(16px, 3vw, 32px)`. The Now view is a two-column stage on desktop (readout 5fr, slab 7fr) that stacks under 860px with the slab first. Panels sit in a hairline grid: settings on the left, temperature and peel stacked on the right. The panels are two independent columns balanced by length (recipe and peel left, temperature and printer options right; the peel chart grows to even them). Under them, full-width bands split into hairline columns: Health at a glance (four numbers, "See all") and Connections (printer, agents). The Health page holds the full picture as three ledgers (parts and wear, storage and software, camera and network), then Maintenance: one countdown column per job (a big thin number of days left, a 7px bar of the interval used, amber once due, a quiet Mark done today button) and the after-every-print steps lined up under them. Columns stack under 860px; on phones temperature comes first. Single-task pages (Files, Setup) keep a reading column of about 760px.
 
 ## Elevation & Depth
 
@@ -196,7 +196,7 @@ Options and settings are ledgers: a 10px square mark, the name, On/Off, a plain 
 - **Error:** red text under the field, in plain words saying what to do next.
 
 ### Navigation
-Sticky blurred header: wordmark, printer name and connection dot, then Pause on the right. The menu button (three lines that turn into a cross) sits left of the wordmark, borderless, with its lines on the page edge. The menu is a short list under it: Home, Send, Prints, Health, Connections, each with a 22px line icon (1.6 stroke, round caps) and a one-line description; the current page sits on Soft. Escape, a tap outside or a choice closes it. Pause is never inside the menu.
+Sticky blurred header: wordmark, printer name and connection dot, then Pause on the right. The menu button (three lines that turn into a cross) sits left of the wordmark, borderless, with its lines on the page edge. The menu is a short list under it: Home, Files, Prints, Health, Connections, each with a 22px line icon (1.6 stroke, round caps) and a one-line description; the current page sits on Soft. Escape, a tap outside or a choice closes it. Pause is never inside the menu.
 
 ### Setup steps
 A numbered ledger: a thin display numeral in a 64px column, then a heading, plain instructions and a muted aside, separated by hairlines. A good check shows as a green left rule, not a card.

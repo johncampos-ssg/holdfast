@@ -12,6 +12,10 @@ models are refused.
 - Time-lapses recorded by Holdfast, closing on the end photo.
 - First-run setup: LAN mode steps, check the printer's address, connect and remember it.
 - Two-step setup: the printer's IP address, then one prompt for your agent (Claude, ChatGPT, Gemini).
+- Files: one list of everything ready to print. Files an agent sends (or you add) are checked and go onto the
+  printer straight away when it's free, never retried; you pick one and press Print. USB stick files are listed, and
+  files other apps put on the printer are shown. Agents no longer ask to start or hand out links.
+- The plate is clear: after a finished print, one tap resets Home for the next print; the print stays in Prints.
 - The agent prompt says Holdfast is already running, has the agent test the address first, and tells it to stop and
   say so if it can't connect (never another way to the printer), if it needs a restart, or if it runs in the cloud.
 - Agents: an MCP server built into the bridge (agents can look, pause and ask; never start), and a Claude Code

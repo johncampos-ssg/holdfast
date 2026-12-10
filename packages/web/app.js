@@ -103,8 +103,9 @@ function render() {
   else if (c.state === "connecting" || c.state === "starting") head = "Connecting to the printer";
   $("#headline").textContent = head;
 
-  const last = S.lastPrint;
   const running = j && ["starting", "printing", "paused"].includes(phase);
+  // Once a person says the plate is clear, the last print is done with: Home is ready for the next (it stays in Prints).
+  const last = !running && S.lastPrint?.cleared ? null : S.lastPrint;
   $("#file").textContent = running ? j.file : last?.file ? `Last print: ${last.file}` : "Nothing printing";
   const pct = running ? (j.progress ?? 0) : ["finished", "stopped", "error"].includes(phase) && last?.total ? Math.round((100 * (last.layer || 0)) / last.total) : null;
   $("#pct").textContent = pct == null ? "0" : String(pct);
@@ -125,7 +126,7 @@ function render() {
   bar("resin", tC == null ? 0 : (toF(tC) - 59) / (95 - 59), tC == null ? "–" : `${fmtF(tC)} °F`);
   const normal = peel.slice(10).map(([, v]) => Math.abs(v ?? 0));
   const peak = normal.length ? Math.max(...normal) : 0;
-  const peelNow = running ? j.peel : lp?.peel ?? peel[peel.length - 1]?.[1] ?? null;   // between prints: the last layer's reading
+  const peelNow = running ? j.peel : !last ? null : lp?.peel ?? peel[peel.length - 1]?.[1] ?? null;   // between prints: the last layer's reading
   bar("peel", peelNow != null && peak ? Math.abs(peelNow) / peak : 0, peelNow != null ? String(peelNow) : "–");
 
   // notices: problems, alerts, requests in progress
@@ -141,8 +142,10 @@ function render() {
   const pause = $("#pause");
   const busy = S.printer.status && S.printer.status !== "free";   // the printer may be busy before we know the file
   pause.disabled = !(c.state === "online" && phase !== "paused" && (["printing", "starting"].includes(phase) || busy));
-  // The Send page's buttons follow the printer: "Printer busy" while a print runs, "Print this" after.
-  for (const b of $$("#library [data-print]")) { b.disabled = !!running; b.textContent = running ? "Printer busy" : "Print this"; }
+  // The Files page's buttons follow the printer: "Printer busy" while a print runs, "Print" after.
+  for (const b of $$("[data-print]")) { const off = b.dataset.off === "1"; b.disabled = !!running || off; b.textContent = running ? "Printer busy" : "Print"; }
+  // The Files page reloads when files change (an agent sent one, one finished going onto the printer).
+  if (S.filesAt !== filesSeen && !$("#view-send").hidden) loadLibrary();
   pause.textContent = phase === "paused" ? "Paused" : "Pause";
   $("#light").disabled = c.state !== "online";
   if (lightWant && (Date.now() > lightWant.until || (S.printer.light === 1) === lightWant.on)) lightWant = null;
@@ -163,7 +166,7 @@ function render() {
 }
 
 function renderSlab(running, pct) {
-  const j = S.job, last = S.lastPrint, phase = S.phase;
+  const j = S.job, phase = S.phase, last = !running && S.lastPrint?.cleared ? null : S.lastPrint;
   const photo = last?.photo && last?.id && !running;
   const replay = last?.timelapse && last?.id && !running;
   $('.seg [data-view="replay"]').hidden = !replay;
@@ -185,6 +188,7 @@ function renderSlab(running, pct) {
   else if (!ep.hidden) cap.innerHTML = `<b>End photo</b> taken with the light on, plate raised`;
   else cap.innerHTML = file ? `<b>${esc(file)}</b> ${running ? `layer ${j.layer ?? 0}${j.total ? ` of ${j.total}` : ""}` : ""}${sceneModelFor === file ? "" : sceneModelFor === `none:${file}` ? " <span>(no 3D model for this file)</span>" : ""}` : "The build plate, parked";
   if (!scene) return;
+  if (!file && sceneModelFor) { sceneModelFor = null; scene.setModel(null); }   // the plate was cleared
   // Ask for a file's 3D model once. A print started on the touchscreen or another app has none: remember that,
   // instead of asking again on every update.
   if (file && ![file, `loading:${file}`, `none:${file}`].includes(sceneModelFor)) {
@@ -479,22 +483,44 @@ $("#setup-form").addEventListener("submit", async (e) => {
 });
 
 // ---------------- send ----------------
+// Files: everything ready to print. Holdfast's own (checked, put on the printer when it's free), then the USB stick,
+// then files other apps put on the printer (shown, never started from here: Holdfast can't check them).
+let filesSeen = null;
 async function loadLibrary() {
-  let files = [];
+  filesSeen = S?.filesAt ?? null;
+  let files = [], onPrinter = null, usb = [];
   try { files = await api("/files"); } catch (e) { $("#send-error").hidden = false; $("#send-error").textContent = e.message; }
+  try {
+    const r = await api("/files/printer");
+    if (Array.isArray(r.printer)) onPrinter = r.printer.filter((f) => !f.is_dir && /\.pp1$/i.test(f.filename || ""));
+    if (Array.isArray(r.usb)) usb = r.usb.filter((f) => !f.is_dir && /\.pp1$/i.test(f.filename || ""));
+  } catch {}
+  const names = new Set(onPrinter?.map((f) => f.filename) ?? []);
   $("#library-empty").hidden = files.length > 0;
   const busy = ["starting", "printing", "paused"].includes(S?.phase);
+  const printBtn = (name, { usb: u = false, off = false } = {}) => `<button class="btn" data-print="${esc(name)}"${u ? ' data-usb="1"' : ""}${off ? ' data-off="1"' : ""} type="button" ${busy || off ? "disabled" : ""}>${busy ? "Printer busy" : "Print"}</button>`;
   $("#library").innerHTML = files.map((f) => {
     const r = f.report || {};
     const facts = [r.layers && `${r.layers} layers`, r.heightMm && `${r.heightMm} mm tall`, r.resinMl && `${ml(r.resinMl)} resin`, r.estimateMin && `about ${fmtMin(r.estimateMin)}`].filter(Boolean).join(", ");
+    const gone = f.onPrinter && onPrinter && !names.has(f.name);   // deleted on the printer's screen since
+    const where = f.sending ? ["sending", "Going onto the printer…"] : f.sendFailed ? ["bad", "Didn't reach the printer. Add it again under a new name."] : gone ? ["bad", "No longer on the printer. Add it again under a new name."]
+      : f.onPrinter ? ["ok", "On the printer"] : ["wait", "In Holdfast. Goes onto the printer when you print it."];
     return `<li class="lib-item">
       ${r.hasPreview === false ? `<div class="lib-thumb" aria-hidden="true"></div>` : `<img class="lib-thumb" src="/api/v1/files/${encodeURIComponent(f.name)}/preview.png" alt="" loading="lazy">`}
-      <div><p class="lib-name">${esc(f.name)}</p><p class="lib-meta">${esc(facts || mb(f.size))}${f.onPrinter ? ". On the printer." : ""}</p>
+      <div><p class="lib-name">${esc(f.name)}</p><p class="lib-meta">${esc(facts || mb(f.size))}</p>
+        <p class="lib-where ${where[0]}">${esc(where[1])}</p>
         <p class="lib-check ${r.bottomOk ? "ok" : "bad"}">${r.bottomOk ? `Bottom layers hold: ${r.bottomLayers} × ${r.bottomExposureS} s, lifting at ${r.bottomLiftMmS} mm/s` : esc((r.bottomWhy || ["can't check the bottom layers"]).join("; "))}</p></div>
-      <div class="lib-actions"><button class="btn" data-print="${esc(f.name)}" type="button" ${busy ? "disabled" : ""}>${busy ? "Printer busy" : "Print this"}</button></div>
+      <div class="lib-actions">${printBtn(f.name, { off: f.sending || !!f.sendFailed || gone })}</div>
     </li>`;
   }).join("");
-  for (const b of $$("[data-print]")) b.addEventListener("click", () => requestStart(b.dataset.print));
+  const plain = (f, action) => `<li class="lib-item"><div class="lib-thumb" aria-hidden="true"></div>
+    <div><p class="lib-name">${esc(f.filename)}</p><p class="lib-meta">${esc(mb(f.size))}</p></div><div class="lib-actions">${action}</div></li>`;
+  $("#usb-wrap").hidden = !usb.length;
+  $("#usb-list").innerHTML = usb.map((f) => plain(f, printBtn(f.filename, { usb: true }))).join("");
+  const mine = new Set(files.map((f) => f.name)), foreign = (onPrinter || []).filter((f) => !mine.has(f.filename));
+  $("#foreign-wrap").hidden = !foreign.length;
+  $("#foreign-list").innerHTML = foreign.map((f) => plain(f, "")).join("");
+  for (const b of $$("#view-send [data-print]")) b.addEventListener("click", () => requestStart(b.dataset.print, b.dataset.usb === "1"));
 }
 const drop = $("#drop"), input = $("#file-input");
 input.addEventListener("change", () => input.files[0] && addFile(input.files[0]));
@@ -520,8 +546,8 @@ function addFile(file) {
 
 // ---------------- approval (person only) ----------------
 let req = null;
-async function requestStart(file) {
-  try { req = await api("/requests", { file }); } catch (e) { $("#send-error").hidden = false; $("#send-error").textContent = e.message; return; }
+async function requestStart(file, usb = false) {
+  try { req = await api("/requests", { file, usb }); } catch (e) { $("#send-error").hidden = false; $("#send-error").textContent = e.message; return; }
   openApproval(req);
 }
 /** Review a request someone else made (Claude), from the notice or from the link Claude gave. */
@@ -552,6 +578,11 @@ function openApproval(req) {
 function ready() { const boxes = $$("#ap-checklist input"); return boxes.length && boxes.every((b) => b.checked) && ($("#ap-typed-wrap").hidden || $("#ap-typed").value.trim() === $("#ap-file").textContent); }
 function syncHold() { $("#ap-start").disabled = !ready(); }
 $("#approve-form").addEventListener("input", syncHold);
+$("#plate-clear").addEventListener("click", async (e) => {
+  const b = e.currentTarget; b.disabled = true;
+  try { await api("/plate/cleared", {}); } catch (err) { flash(err.message); }
+  b.disabled = false;
+});
 $("#approve").addEventListener("close", () => { if (req && $("#approve").returnValue === "cancel") api(`/requests/${req.id}/deny`, {}).catch(() => {}); });
 // Hold to start: fills for about a second, then sends. Letting go early cancels.
 const hold = $("#ap-start");

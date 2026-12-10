@@ -158,7 +158,8 @@ export function createServer(ctx) {
     if (uploading) return fail(res, 429, "Another file is being added. Try again in a moment.");
     uploading++;
     let buf; try { buf = await body(req, 600e6); } catch (e) { return fail(res, e.message === "Too large." ? 413 : 400, e.message === "Too large." ? "That file is over 600 MB." : "The upload stopped."); } finally { uploading--; }
-    try { json(res, 200, lib.add(name, buf)); } catch (e) { fail(res, 400, e.message); }
+    // Added files go onto the printer straight away when it's free, ready for a person to start.
+    try { const r = lib.add(name, buf); json(res, 200, { ...r, ...(ctx.sendWhenAdded?.(name) ?? {}) }); } catch (e) { fail(res, 400, e.message); }
   }, { write: true, agent: true });
   route("GET", "/api/v1/files/:name/preview.png", (req, res, p) => {
     const png = lib.preview(decode(p.name));
@@ -206,6 +207,7 @@ export function createServer(ctx) {
     store.event("maintenance", task === "rails" ? "Rails oiled, vents brushed" : "Z screw cleaned and greased");
     model.changed(); json(res, 200, m);
   }, { write: true, person: true });
+  route("POST", "/api/v1/plate/cleared", (req, res) => { try { model.plateCleared(); json(res, 200, { phase: model.s.phase }); } catch (e) { fail(res, 409, e.message); } }, { write: true, person: true });
   route("POST", "/api/v1/vat/checked", (req, res) => { try { model.vatChecked(); json(res, 200, { vatLock: model.s.vatLock }); } catch (e) { fail(res, 409, e.message); } }, { write: true, person: true });
   route("POST", "/api/v1/end-photo", async (req, res) => {
     try { json(res, 200, await ctx.endPhoto(model.s.lastPrint?.id ?? null, { wait: 0 })); } catch (e) { fail(res, 503, e.message); }

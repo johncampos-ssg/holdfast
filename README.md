@@ -24,10 +24,12 @@ is being proven on it now. Everything is also covered by automated tests against
   the real part (decoded from the sliced file) growing in 3D.
 - **The end of a print:** Holdfast photographs the raised plate with the light on, so you can see how it came out,
   and keeps a time-lapse of the whole print. After a stopped or failed print it asks you to check the vat first.
-- **Send:** add a sliced `.pp1` file with checks (whole file, safe bottom layers, never overwrite), then start it only
-  after a person ticks a checklist and holds Start.
+- **Files:** every file ready to print in one list. A sliced `.pp1` is checked (whole file, safe bottom layers) and
+  goes onto the printer as soon as it's added, when the printer is free (never overwriting). Pick one and press
+  Print; it starts only after a person ticks a checklist and holds Start. Files on the USB stick are listed too.
+- **The plate is clear:** after a print, one tap and Home is ready for the next one. The print stays in Prints.
 - **Time-lapse:** Holdfast records its own time-lapse of every print, closing on the end photo.
-- **Claude:** Claude can watch, pause when you ask, and *ask* to start a print, alongside the app (see below).
+- **Claude:** Claude can watch, pause when you ask, and send files to the printer, alongside the app (see below).
 
 ## Try it in two minutes (no printer needed)
 
@@ -119,8 +121,9 @@ with yours):
 
 Agents can check the printer, take camera photos, read past prints, check and add files, switch the light, and pause when you ask them to. Holdfast never nudges you
 to pause and check on a print; that's your call.
-They can only *ask* to start a print; the request appears in the app, and nothing starts until you tick the checklist
-and hold Start. Approving a start and setup come only from the app's own page, never from an agent.
+They can send files: each one shows up on the Files page and goes onto the printer, ready to print. Only you start a
+print, from the app, after the checklist and hold Start. Starting a print and setup come only from the app's own page,
+never from an agent.
 
 Use your agent's app on your computer (Claude Code, Codex, Gemini CLI or a desktop app with MCP); a chat in a web
 browser can't reach your home network.

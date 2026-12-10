@@ -19,7 +19,7 @@ import { openStore } from "./store.mjs";
 import { PrinterLink } from "./link.mjs";
 import { Model } from "./model.mjs";
 import { Camera } from "./camera.mjs";
-import { Library, Requests } from "./send.mjs";
+import { Library, Requests, sendWhenAdded } from "./send.mjs";
 import { vapidKeys, pushAll } from "./push.mjs";
 import { createServer, isPrivateCaller } from "./server.mjs";
 import { Timelapse } from "./timelapse.mjs";
@@ -158,6 +158,7 @@ const setup = {
 };
 
 const ctx = { model, link, camera, store, lib, requests, push, config, log, endPhoto, timelapse, setup };
+ctx.sendWhenAdded = (name) => sendWhenAdded(ctx, name);
 const server = createServer(ctx);
 server.listen(config.port, config.listen, () => {
   log(`Holdfast is listening on http://${config.listen}:${config.port}`);

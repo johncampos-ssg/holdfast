@@ -1,5 +1,5 @@
-// Sending prints: a local library of .pp1 files (each with a file report and a 3D model), upload to the printer
-// (never overwrite, never retry), and start requests that only a person can approve.
+// Sending prints: a local library of .pp1 files (each with a file report and a 3D model), put on the printer as soon
+// as they're added if it's free (never overwrite, never retry), and starts that only a person can approve.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -60,6 +60,8 @@ export function modelBinary(model) {
 export class Library {
   constructor(dir, store, model) {
     this.dir = dir; this.store = store; this.model = model;
+    this.sending = new Set();                       // files going onto the printer right now
+    this.failed = store.get("send-failed", {});     // name -> why it didn't reach the printer (never retried)
     fs.mkdirSync(path.join(dir, "files"), { recursive: true });
     fs.mkdirSync(path.join(dir, "models"), { recursive: true });
   }
@@ -79,7 +81,12 @@ export class Library {
     this.ensureModel(name, buf, report.md5);
     const prev = this.store.upload(name);
     if (!prev) this.store.saveUpload({ name, size: report.size, md5: report.md5, at: Date.now(), good: false, report, localPath: p });
+    this.touched();
     return { ...report, onPrinter: !!prev?.good };
+  }
+  /** Tell the app the file list changed, so an open Files page reloads it. */
+  touched() { if (this.model?.s) { this.model.s.filesAt = Date.now(); this.model.changed(); } }
+  sendFailed(name, why) { this.failed = { ...this.failed, [name]: why }; this.store.set("send-failed", this.failed); this.touched();
   }
   ensureModel(name, buf, md5) {
     const mp = this.modelPath(md5);
@@ -102,7 +109,7 @@ export class Library {
     return r;
   }
   list() {
-    return this.store.uploads().map((u) => ({ name: u.name, size: u.size, md5: u.md5, at: u.at, onPrinter: !!u.good, report: this.report(u), local: !!u.local_path && fs.existsSync(u.local_path) }));
+    return this.store.uploads().map((u) => ({ name: u.name, size: u.size, md5: u.md5, at: u.at, onPrinter: !!u.good, sending: this.sending.has(u.name), sendFailed: this.failed[u.name] ?? null, report: this.report(u), local: !!u.local_path && fs.existsSync(u.local_path) }));
   }
   get(name) { const u = this.store.upload(name); return u && { ...u, report: this.report(u) }; }
   preview(name) { try { return this.store.upload(name) ? previewPng(fs.readFileSync(this.filePath(name))) : null; } catch { return null; } }
@@ -128,6 +135,27 @@ export async function sendToPrinter(link, store, lib, name, { onProgress } = {})
     if (!rc.good) throw new Error(rc.error ? `Upload failed: ${rc.error}. Don't print this file. Send it again under a new name.` : "Upload not confirmed. Don't print this file. Send it again under a new name.");
     return rc;
   });
+}
+
+/**
+ * Put a newly added file on the printer straight away, so it's there ready to print. Only when the printer is free
+ * and nothing else is starting; otherwise it waits in Holdfast and goes onto the printer when a person starts it.
+ * One try only: an upload that fails is never retried (the file has to be added again under a new name).
+ * Returns "sending", "later", "on-printer" or "failed", and a plain note for whoever added it.
+ */
+export function sendWhenAdded({ link, store, lib, model, requests, log }, name) {
+  const u = store.upload(name);
+  if (!u) return { sending: "failed", note: "" };
+  if (u.good) return { sending: "on-printer", note: "It's already on the printer, ready to print from Holdfast's Files page." };
+  if (lib.failed[name]) return { sending: "failed", note: `It didn't reach the printer earlier (${lib.failed[name]}). Add it again under a new name.` };
+  const busy = !link.online || requests?.running || ["starting", "printing", "paused"].includes(model.s.phase) || (model.s.printer.status && model.s.printer.status !== "free");
+  if (busy) return { sending: "later", note: "The printer is busy, so it waits in Holdfast and goes onto the printer when the owner starts it from the Files page." };
+  if (lib.sending.has(name)) return { sending: "sending", note: "It's going onto the printer now." };
+  lib.sending.add(name); lib.touched();
+  sendToPrinter(link, store, lib, name)
+    .catch((e) => { lib.sendFailed(name, e.message); log?.(`${name} didn't reach the printer: ${e.message}`); model.alert("problem", `${name} didn't reach the printer. Add it again under a new name.`); })
+    .finally(() => { lib.sending.delete(name); lib.touched(); });
+  return { sending: "sending", note: "It's going onto the printer now, ready for the owner to start from Holdfast's Files page." };
 }
 
 /** The pre-print checklist a person ticks on the approval screen. The step itself can't be removed. */
@@ -194,6 +222,8 @@ export class Requests {
     if (r.detail.needsTypedName && typedName.trim() !== r.file) throw new Error(`This file has weak bottom layers. Type its name (${r.file}) to start it anyway.`);
     if (this.model.s.vatLock.on) throw new Error(`Vat lock: ${this.model.s.vatLock.reason}`);
     if (["starting", "printing", "paused"].includes(this.model.s.phase)) throw new Error("A print is already running.");
+    if (!r.detail.usb && this.lib.sending.has(r.file)) throw new Error("This file is still going onto the printer. Try again in a moment.");
+    if (!r.detail.usb && this.lib.failed[r.file]) throw new Error("This file didn't reach the printer. Add it again under a new name.");
     const u = r.detail.usb ? null : this.lib.get(r.file);
     if (!r.detail.usb) {
       if (!u?.local_path || !fs.existsSync(u.local_path)) throw new Error("The library copy is gone.");

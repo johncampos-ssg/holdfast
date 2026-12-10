@@ -61,7 +61,7 @@ test("connecting: just the address from the Setup page's prompt; Claude Code sho
 
 test("connected: the tools and shortcuts come through, and a file goes from Claude's computer", async () => {
   const tools = (await ask("tools/list")).result.tools.map((t) => t.name);
-  assert.equal(tools.length, 14);
+  assert.equal(tools.length, 12);
   assert.ok((await ask("prompts/list")).result.prompts.some((p) => p.name === "check-print"));
   assert.match((await ask("prompts/get", { name: "print-finished" })).result.messages[0].content.text, /end photo/);
   assert.match((await call("get_status")).content[0].text, /Idle/);
