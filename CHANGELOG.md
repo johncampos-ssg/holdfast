@@ -15,7 +15,8 @@ models are refused.
 - Agents: an MCP server built into the bridge (agents can look, pause and ask; never start), and a Claude Code
   plugin with a skill and shortcuts.
 - Demo mode with a built-in pretend printer.
+- A menu (top right) with icons: Home, Send, Prints, Health, Connections. Pause stays outside it.
 - Connections: the printer and every connected agent in one place; any number of agents at once; connect another
   agent, change the printer or disconnect from there.
 - Health page: parts, vat film, UV hours, storage, camera and Wi-Fi, read again from the printer every 2 minutes;
-  the Now page shows four of them at a glance.
+  Home shows four of them at a glance.

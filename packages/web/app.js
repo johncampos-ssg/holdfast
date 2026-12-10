@@ -29,14 +29,26 @@ const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/health": "hea
 function show(tab, push = true) {
   if (push) window.scrollTo(0, 0);   // a new page starts at its top
   for (const v of ["now", "send", "prints", "health", "setup"]) $(`#view-${v}`).hidden = v !== tab;
-  for (const a of $$(".tabs a")) a.toggleAttribute("aria-current", a.dataset.tab === tab), a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : 0;
+  for (const a of $$("#menu a")) { if (a.dataset.tab === tab && !a.dataset.scroll) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
   if (push) history.pushState(null, "", Object.keys(TABS).find((k) => TABS[k] === tab));
   if (tab === "send") loadLibrary();
   if (tab === "prints") loadHistory();
   if (tab === "setup") openSetup();
   if (tab === "now") { requestAnimationFrame(() => { scene?.resize(); drawCharts(); }); setCamera(view === "cam"); } else setCamera(false);
 }
-for (const a of $$(".tabs a, [data-tab-link]")) a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.tab || a.dataset.tabLink); });
+for (const a of $$("#menu a, [data-tab-link]")) a.addEventListener("click", (e) => {
+  e.preventDefault(); setMenu(false);
+  show(a.dataset.tab || a.dataset.tabLink);
+  if (a.dataset.scroll) requestAnimationFrame(() => $(`#${a.dataset.scroll}`).scrollIntoView({ block: "start" }));
+});
+// The menu: one button top right opens the sections; Escape, a tap outside or a choice closes it.
+function setMenu(open) {
+  $("#menu").hidden = !open; $("#menu-btn").setAttribute("aria-expanded", String(open));
+  if (open) ($("#menu a[aria-current]") || $("#menu a")).focus();
+}
+$("#menu-btn").addEventListener("click", () => setMenu($("#menu").hidden));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#menu").hidden) { setMenu(false); $("#menu-btn").focus(); } });
+document.addEventListener("pointerdown", (e) => { if (!$("#menu").hidden && !e.target.closest("#menu, #menu-btn")) setMenu(false); });
 addEventListener("popstate", () => show(TABS[location.pathname] || "now", false));
 
 // ---------------- live connection ----------------
