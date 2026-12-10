@@ -107,6 +107,16 @@ its own name when it connects, and Connections lists it ("Claude Code, active no
 printer, so you can connect as many as you like (Claude and ChatGPT together, or Claude Code on two computers) and
 none of them knocks another off. Use **Connect another agent** under Connections to get the prompt again.
 
+The prompt carries the command for each common app, so whichever agent reads it uses its own (replace the address
+with yours):
+
+| App | How it adds Holdfast |
+|---|---|
+| Claude Code | `claude mcp add --transport http holdfast http://<address>:7100/mcp` |
+| Codex (OpenAI's app for your computer) | `codex mcp add holdfast --url http://<address>:7100/mcp` |
+| Gemini CLI | `gemini mcp add --transport http holdfast http://<address>:7100/mcp` |
+| Cursor and other MCP apps | in the MCP settings, under `"mcpServers"`: `"holdfast": { "url": "http://<address>:7100/mcp" }` |
+
 Agents can check the printer, take camera photos, read past prints, check and add files, switch the light, and pause when you ask them to. Holdfast never nudges you
 to pause and check on a print; that's your call.
 They can only *ask* to start a print; the request appears in the app, and nothing starts until you tick the checklist
