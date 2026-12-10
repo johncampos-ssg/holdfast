@@ -29,8 +29,8 @@ const text = (t, isError = false) => ({ content: [{ type: "text", text: t }], ..
 const CONNECT = {
   name: "connect_holdfast",
   title: "Connect to Holdfast",
-  description: "Connect Claude to the owner's Holdfast (one time). Call it with the address shown on Holdfast's Connect Claude page (like 192.168.1.50:8765). It returns a code: show the code to the owner and ask them to press Allow in Holdfast. Then call it again with no address to finish.",
-  inputSchema: { type: "object", properties: { address: { type: "string", description: "Holdfast's address, like 192.168.1.50:8765" } }, additionalProperties: false },
+  description: "Connect Claude to the owner's Holdfast (one time). Call it with the address shown on Holdfast's Connect Claude page (like 192.168.1.50:7100). It returns a code: show the code to the owner and ask them to press Allow in Holdfast. Then call it again with no address to finish.",
+  inputSchema: { type: "object", properties: { address: { type: "string", description: "Holdfast's address, like 192.168.1.50:7100" } }, additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 };
 const OFFLINE_INSTRUCTIONS = "Holdfast isn't connected yet. When the owner asks about their printer, ask for the address on Holdfast's Connect Claude page and call connect_holdfast. Never invent printer status.";
@@ -45,13 +45,13 @@ async function bridge(method, params, { key = conf.key, url = conf.url } = {}) {
 }
 const unreachable = () => text(`Can't reach Holdfast at ${conf.url}. Check that the computer running Holdfast is on and on the same network (or Tailscale), then try again.`, true);
 
-// "192.168.1.50" -> http://192.168.1.50:8765. An https address (a tailscale serve or Caddy proxy) is kept as given.
+// "192.168.1.50" -> http://192.168.1.50:7100. An https address (a tailscale serve or Caddy proxy) is kept as given.
 function normalize(address) {
   const raw = String(address || "").trim(), https = /^https:\/\//i.test(raw);
   const a = raw.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
-  if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(a)) throw new Error("Give Holdfast's address like 192.168.1.50:8765.");
+  if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(a)) throw new Error("Give Holdfast's address like 192.168.1.50:7100.");
   if (https) return `https://${a}`;
-  return `http://${/:\d+$/.test(a) ? a : `${a}:8765`}`;
+  return `http://${/:\d+$/.test(a) ? a : `${a}:7100`}`;
 }
 
 async function connect({ address }) {

@@ -24,7 +24,7 @@ const freePort = () => new Promise((r) => { const s = net.createServer().listen(
 test("only literal private addresses count as private; names never do", () => {
   for (const a of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.5", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.2"]) assert.equal(isPrivateCaller(a), true, a);
   for (const a of ["127.attacker.example", "127.0.0.1.nip.io", "10.999.0.1", "010.0.0.1", "fcfe.example", "8.8.8.8", "", null]) assert.equal(isPrivateCaller(a), false, String(a));
-  assert.equal(hostOf("[::1]:8765"), "::1");
+  assert.equal(hostOf("[::1]:7100"), "::1");
   assert.equal(hostOf("evil host"), null);
 });
 

@@ -39,7 +39,7 @@ cd holdfast
 node packages/bridge/src/main.mjs --demo
 ```
 
-Open http://127.0.0.1:8765. The header says "Demo printer (pretend, not your P1)" so it can't be mistaken for a real
+Open http://127.0.0.1:7100. The header says "Demo printer (pretend, not your P1)" so it can't be mistaken for a real
 one. There is nothing to install: Holdfast has no dependencies.
 
 ## Set up with your printer
@@ -54,7 +54,7 @@ one. There is nothing to install: Holdfast has no dependencies.
    node packages/bridge/src/main.mjs --listen <this computer's home-network address>
    ```
 
-4. Open `http://<that address>:8765` on your phone or computer. With no printer saved, the app opens on its setup
+4. Open `http://<that address>:7100` on your phone or computer. With no printer saved, the app opens on its setup
    page: type the printer's address, press **Check**, then **Use this printer**. A check only asks the printer what it
    is, so it never takes the printer's one connection.
 5. The first time you approve a print, answer "Did it stick?" or change a setting, the app asks you to **choose an
@@ -83,7 +83,7 @@ computer itself) and refuses anything that looks like it came through a public t
 | Option | Environment | What |
 |---|---|---|
 | `--listen <address>` | `HOLDFAST_LISTEN` | Address to listen on (default `127.0.0.1`). Private addresses only. |
-| `--port <n>` | `HOLDFAST_PORT` | Port (default `8765`). |
+| `--port <n>` | `HOLDFAST_PORT` | Port (default `7100`). |
 | `--data <folder>` | `HOLDFAST_DATA` | Where prints, photos, time-lapses and settings are kept. |
 | `--host <name>` | `HOLDFAST_HOSTS` | Extra names the app is reached by (repeatable / comma separated). |
 | `--printer <address>` | `HOLDFAST_PRINTER` | Printer address, instead of the setup page. |

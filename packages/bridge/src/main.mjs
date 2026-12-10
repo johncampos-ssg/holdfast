@@ -7,7 +7,7 @@
 //
 // Options (or environment):
 //   --listen <host>     address to listen on (HOLDFAST_LISTEN, default 127.0.0.1). Private networks only.
-//   --port <n>          port (HOLDFAST_PORT, default 8765)
+//   --port <n>          port (HOLDFAST_PORT, default 7100)
 //   --data <dir>        data folder (HOLDFAST_DATA)
 //   --host <name>       extra host name the app is reached by (repeatable; HOLDFAST_HOSTS, comma separated)
 import fs from "node:fs";
@@ -33,7 +33,7 @@ const defaultData = () => process.platform === "darwin" ? path.join(os.homedir()
 const config = {
   demo: !!a.demo,
   listen: a.listen || process.env.HOLDFAST_LISTEN || "127.0.0.1",
-  port: Number(a.port || process.env.HOLDFAST_PORT || 8765),
+  port: Number(a.port || process.env.HOLDFAST_PORT || 7100),
   dataDir: a.data || process.env.HOLDFAST_DATA || defaultData(),
   hosts: [...(a.host || []), ...(process.env.HOLDFAST_HOSTS || "").split(",")].map((h) => h.trim().toLowerCase()).filter(Boolean),
   printer: a.printer || process.env.HOLDFAST_PRINTER || null,

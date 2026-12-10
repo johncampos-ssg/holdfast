@@ -28,7 +28,7 @@ export function isPrivateCaller(addr) {
   if (net.isIPv6(a)) return a === "::1" || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
   return false;
 }
-/** The host part of a Host header ("[::1]:8765" -> "::1", "box:8765" -> "box"), or null if it's malformed. */
+/** The host part of a Host header ("[::1]:7100" -> "::1", "box:7100" -> "box"), or null if it's malformed. */
 export function hostOf(h) {
   const s = String(h || "").toLowerCase();
   const m = /^\[([0-9a-f:.]+)\](?::\d{1,5})?$/.exec(s) || /^([a-z0-9.-]+)(?::\d{1,5})?$/.exec(s);

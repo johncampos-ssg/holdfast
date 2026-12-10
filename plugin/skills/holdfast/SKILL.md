@@ -13,7 +13,7 @@ come from the `holdfast` MCP server.
 ## Connecting (first time)
 
 If a tool says Claude isn't connected:
-1. Ask the owner for the address on Holdfast's **Connect Claude** page (bottom of the app), like `192.168.1.50:8765`.
+1. Ask the owner for the address on Holdfast's **Connect Claude** page (bottom of the app), like `192.168.1.50:7100`.
 2. Call `connect_holdfast` with it. Show the owner the code it returns, and ask them to press **Allow** next to the
    same code in Holdfast.
 3. Call `connect_holdfast` again (no address) to finish. It waits up to a minute; call again if it's still waiting.
