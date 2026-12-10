@@ -151,13 +151,15 @@ function renderSlab(running, pct) {
   if (view === "cam") cap.innerHTML = S.camera.available ? (S.camera.live ? `<span class="live-dot" aria-hidden="true"></span><b>Live</b> from the printer's camera` : "<b>Camera</b> starting") : esc(S.camera.detail);
   else if (view === "replay") cap.innerHTML = `<b>Time-lapse</b> of ${esc(last?.file ?? "the last print")}`;
   else if (!ep.hidden) cap.innerHTML = `<b>End photo</b> taken with the light on, plate raised`;
-  else cap.innerHTML = file ? `<b>${esc(file)}</b> ${running ? `layer ${j.layer ?? 0}${j.total ? ` of ${j.total}` : ""}` : ""}${sceneModelFor === file ? "" : sceneModelFor === false ? " (no 3D model for this file)" : ""}` : "The build plate, parked";
+  else cap.innerHTML = file ? `<b>${esc(file)}</b> ${running ? `layer ${j.layer ?? 0}${j.total ? ` of ${j.total}` : ""}` : ""}${sceneModelFor === file ? "" : sceneModelFor === `none:${file}` ? " <span>(started outside Holdfast, so there's no 3D model)</span>" : ""}` : "The build plate, parked";
   if (!scene) return;
-  if (file && sceneModelFor !== file && sceneModelFor !== `loading:${file}`) {
+  // Ask for a file's 3D model once. A print started on the touchscreen or another app has none: remember that,
+  // instead of asking again on every update.
+  if (file && ![file, `loading:${file}`, `none:${file}`].includes(sceneModelFor)) {
     sceneModelFor = `loading:${file}`;
     import("./scene.js").then(({ loadModel }) => loadModel(`/api/v1/files/${encodeURIComponent(file)}/model.bin`))
-      .then((m) => { scene.setModel(m); sceneModelFor = m ? file : false; render(); })
-      .catch(() => { scene.setModel(null); sceneModelFor = false; });
+      .then((m) => { scene.setModel(m); sceneModelFor = m ? file : `none:${file}`; render(); })
+      .catch(() => { scene.setModel(null); sceneModelFor = `none:${file}`; });
   }
   const mode = running ? (phase === "paused" ? "paused" : "printing") : ["unchecked", "held", "unsure"].includes(phase) ? "finished" : "idle";
   scene.update({ mode, layer: running ? j.layer : mode === "finished" ? last?.layer ?? last?.total : 0, total: running ? j.total : last?.total, layerMm: j?.layerMm });
@@ -286,7 +288,8 @@ function renderConnNote(running) {
   let html;
   if (c.state === "setup") html = `No printer set up yet. ${btn("setup", "Set up your printer")}`;
   else if (c.state === "released") html = `Disconnected${c.until ? ` until ${clock(c.until)}` : ""}. Holdfast isn't watching the printer, so the Anycubic app or slicer can use it. ${btn("return", "Reconnect")}`;
-  else if (["held", "offline", "kicked"].includes(c.state)) html = `Holdfast isn't connected right now. ${btn("retry", "Try again now")}`;
+  else if (c.state === "offline") html = `Holdfast can't reach the printer. Is it on? If its address changed (or it's a new printer), ${btn("setup", "update it in Setup")}. ${btn("retry", "Try again now")}`;
+  else if (["held", "kicked"].includes(c.state)) html = `Holdfast isn't connected right now. ${btn("retry", "Try again now")}`;
   else if (confirmDisconnect && running) html = `<b>Holdfast will stop watching this print and can't pause it.</b> ${btn("release", "Disconnect anyway", "warn")} ${btn("cancel", "Cancel")}`;
   else html = `While Holdfast is connected, the Anycubic app and slicer can't reach the printer over LAN. ${btn(running ? "ask" : "release", "Disconnect")}`;
   if (note.innerHTML !== html) note.innerHTML = html;
