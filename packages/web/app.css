@@ -310,9 +310,12 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .agent-names { list-style: none; padding: 0; margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 8px; }
 .agent-names li {
-  font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em; padding: 7px 14px; border-radius: 999px;
-  border: 1px solid var(--line); background: var(--soft); color: var(--ink);
+  display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; letter-spacing: 0.01em;
+  padding: 8px 16px 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--ink);
 }
+.agent-names svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
+.brand-claude svg { fill: #d97757; }
+.brand-googlegemini svg { fill: #8e75b2; }
 #agent-make { margin-top: 14px; }
 .agent-key .btn { margin-top: 8px; }
 .agents-h { font-size: 15px; font-weight: 600; margin-top: 32px; }

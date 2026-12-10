@@ -12,6 +12,8 @@ It includes or builds on:
   AGPL-3.0). Holdfast's decoder and encoder are our own code; no UVtools code is copied.
 - Big Shoulders Display (SIL Open Font License 1.1) and Inter (SIL Open Font License 1.1),
   bundled as web fonts with their licence files under packages/web/fonts/.
+- The Claude, OpenAI and Google Gemini icons on the Setup page, from Simple Icons (simple-icons 13.21.0, CC0).
+  They are trademarks of Anthropic, OpenAI and Google, shown only to say which agents Holdfast works with.
 - three.js (MIT License), vendored under packages/web/vendor/three/ with its licence.
 
 Not affiliated with or endorsed by Anycubic. Anycubic and Photon are trademarks of their owner.
