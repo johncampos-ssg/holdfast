@@ -48,7 +48,7 @@ export class Camera {
         });
         res.once("end", () => resolve(false));
         const start = (first) => {
-          const ff = spawn("ffmpeg", ["-loglevel", "error", "-fflags", "nobuffer+igndts+discardcorrupt", "-f", "flv", "-i", "pipe:0",
+          const ff = spawn("ffmpeg", ["-loglevel", "error", "-fflags", "nobuffer+igndts+discardcorrupt", "-probesize", "65536", "-analyzeduration", "500000", "-f", "flv", "-i", "pipe:0",
             "-vf", `fps=${this.o.fps}`, "-q:v", "5", "-f", "mjpeg", "pipe:1"], { stdio: ["pipe", "pipe", "ignore"] });
           this.ff = ff; this.up = req;
           ff.stdin.on("error", () => {});

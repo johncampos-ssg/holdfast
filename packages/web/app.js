@@ -40,10 +40,19 @@ for (const a of $$(".tabs a")) a.addEventListener("click", (e) => { e.preventDef
 addEventListener("popstate", () => show(TABS[location.pathname] || "now", false));
 
 // ---------------- live connection ----------------
+// The live connection is watched: the bridge sends a ping every 20 s, so if nothing arrives for 50 s (a phone that
+// slept, a stalled network), drop it and connect again instead of showing old numbers.
+let es = null, lastEvent = Date.now();
+setInterval(() => { if (Date.now() - lastEvent > 50000) connect(); }, 10000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastEvent > 25000) connect(); });
 function connect() {
-  const es = new EventSource("/api/v1/events");
-  es.addEventListener("state", (e) => { const s = JSON.parse(e.data); if (s.peel) peel = s.peel; if (s.tempHistory) tempHistory = s.tempHistory; S = s; render(); });
+  try { es?.close(); } catch {}
+  lastEvent = Date.now();
+  es = new EventSource("/api/v1/events");
+  es.addEventListener("ping", () => { lastEvent = Date.now(); });
+  es.addEventListener("state", (e) => { lastEvent = Date.now(); const s = JSON.parse(e.data); if (s.peel) peel = s.peel; if (s.tempHistory) tempHistory = s.tempHistory; S = s; render(); });
   es.addEventListener("layer", (e) => {
+    lastEvent = Date.now();
     const l = JSON.parse(e.data);
     if (l.peel != null && (!peel.length || peel[peel.length - 1][0] < l.layer)) peel.push([l.layer, l.peel]);
     if (l.resin != null) { const now = Date.now(); if (!tempHistory.length || now - tempHistory[tempHistory.length - 1][0] > 20000) tempHistory.push([now, l.resin]); }
@@ -124,7 +133,8 @@ function render() {
   for (const b of $$("#library [data-print]")) { b.disabled = !!running; b.textContent = running ? "Printer busy" : "Print this"; }
   pause.textContent = phase === "paused" ? "Paused" : "Pause";
   $("#light").disabled = c.state !== "online";
-  $("#light").setAttribute("aria-pressed", String(S.printer.light === 1));
+  if (lightWant && (Date.now() > lightWant.until || (S.printer.light === 1) === lightWant.on)) lightWant = null;
+  $("#light").setAttribute("aria-pressed", String(lightWant ? lightWant.on : S.printer.light === 1));
   $("#change-printer").textContent = "Setup";
   renderConnNote(running);
 
@@ -254,10 +264,13 @@ function drawCharts() { drawPeel($("#chart-peel"), peel); drawTemp($("#chart-tem
 let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
 
 // ---------------- the slab: 3D / camera ----------------
+// A blank picture: pointing the <img> at it really ends the camera stream (just removing src leaves some browsers,
+// Safari included, holding the connection open, and a few of those block the live updates).
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 function setCamera(on) {
-  const cam = $("#cam");
-  if (on && !document.hidden) { if (!cam.getAttribute("src")) cam.src = `/api/v1/camera/live.mjpeg?t=${Date.now()}`; cam.hidden = false; }
-  else { cam.removeAttribute("src"); cam.hidden = true; }   // dropping the stream lets the bridge stop the camera
+  const cam = $("#cam"), streaming = (cam.getAttribute("src") || "").startsWith("/api/");
+  if (on && !document.hidden) { if (!streaming) cam.src = `/api/v1/camera/live.mjpeg?t=${Date.now()}`; cam.hidden = false; }
+  else { if (streaming) cam.src = BLANK; cam.hidden = true; }   // dropping the stream lets the bridge stop the camera
 }
 let shownPhotoFor = null;
 function setView(v) {
@@ -269,10 +282,14 @@ function setView(v) {
 }
 for (const btn of $$(".seg button")) btn.addEventListener("click", () => { setView(btn.dataset.view); render(); });
 document.addEventListener("visibilitychange", () => setCamera(view === "cam" && !$("#view-now").hidden));
+// The light answers on tap; the printer's confirmation can take a moment, so updates arriving meanwhile don't
+// flip the button back.
+let lightWant = null;
 $("#light").addEventListener("click", async (e) => {
   const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+  lightWant = { on, until: Date.now() + 8000 };
   e.currentTarget.setAttribute("aria-pressed", String(on));
-  try { await api("/light", { on }); } catch (err) { e.currentTarget.setAttribute("aria-pressed", String(!on)); flash(err.message); }
+  try { await api("/light", { on }); } catch (err) { lightWant = null; e.currentTarget.setAttribute("aria-pressed", String(!on)); flash(err.message); }
 });
 
 // ---------------- actions ----------------

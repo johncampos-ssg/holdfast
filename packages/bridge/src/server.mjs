@@ -46,7 +46,7 @@ export function createServer(ctx) {
   model.on("change", (snap) => broadcast("state", { ...snap, peel: undefined, tempHistory: undefined }));
   model.on("layer", (l) => broadcast("layer", l));
   model.on("alert", (a) => broadcast("alert", a));
-  setInterval(() => { for (const r of sse) r.write(": keepalive\n\n"); }, 20000).unref();
+  setInterval(() => { for (const r of sse) r.write("event: ping\ndata: 1\n\n"); }, 20000).unref();   // the app reconnects if pings stop
 
   // DNS rebinding guard: the browser must have asked for this bridge by a literal private address, "localhost", or a
   // name the owner listed with --host. Anything else (a website's own name pointed at us) is refused.
@@ -109,7 +109,7 @@ export function createServer(ctx) {
   });
   route("POST", "/api/v1/light", async (req, res) => {
     const { on } = await jsonBody(req);
-    await link.run((s) => s.control("light", "light", "control", { type: 3, status: on ? 1 : 0 }));
+    await link.run((s) => s.control("light", "light", "control", { type: 3, status: on ? 1 : 0 }), { urgent: true });   // never waits behind a long upload
     model.s.printer.light = on ? 1 : 0; model.changed();
     json(res, 200, { light: on ? 1 : 0 });
   }, { write: true, agent: true });

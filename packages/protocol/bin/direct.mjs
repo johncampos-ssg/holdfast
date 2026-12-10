@@ -217,7 +217,7 @@ try {
       ABORT_HOOKS.add(stopCam);
       const grab = (streamPath) => new Promise((res, rej) => {
         try { fs.rmSync(tmp, { force: true }); } catch {}
-        const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-fflags", "nobuffer+igndts+discardcorrupt", "-f", "flv", "-i", `http://${s.ip}:${CAMERA_PORT}/${streamPath}`, "-frames:v", "1", tmp]);
+        const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-fflags", "nobuffer+igndts+discardcorrupt", "-probesize", "65536", "-analyzeduration", "500000", "-f", "flv", "-i", `http://${s.ip}:${CAMERA_PORT}/${streamPath}`, "-frames:v", "1", tmp]);
         CHILDREN.add(ff); ff.on("exit", () => CHILDREN.delete(ff));
         let err = "", grace; ff.stderr.on("data", (d) => (err += d));
         ff.on("error", (e) => { const x = new Error(`ffmpeg not runnable: ${e.message}`); x.fatal = true; rej(x); });
