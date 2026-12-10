@@ -11,7 +11,7 @@ const BOUNDARY = "holdfastframe";
 export class Camera {
   /** opts: { link, model, ip, port, log, idleMs, fps } */
   constructor(opts) {
-    this.o = { port: CAMERA_PORT, idleMs: 30000, fps: 6, ...opts };
+    this.o = { idleMs: 30000, fps: 6, ...opts, port: opts.port ?? CAMERA_PORT };   // an unset port must not erase the default
     this.viewers = new Set();
     this.holds = 0;
     this.frame = null; this.frameAt = 0;

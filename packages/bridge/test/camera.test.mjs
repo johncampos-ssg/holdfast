@@ -31,3 +31,9 @@ test("a camera still comes through even when the stream is labelled text/plain",
     bridge.kill("SIGTERM"); await sleep(300); await fake.close(); fs.rmSync(data, { recursive: true, force: true });
   }
 });
+
+test("with no port given, the camera uses the printer's own camera port", async () => {
+  const { Camera } = await import("../src/camera.mjs");
+  const cam = new Camera({ link: {}, model: { setCamera() {} }, port: undefined });
+  assert.equal(cam.o.port, 18088);
+});
