@@ -582,12 +582,7 @@ const agentPrompt = (url) => `Connect to my 3D printer through Holdfast.
 Holdfast is an MCP server (Streamable HTTP, no sign-in) at:
   ${url}/mcp
 
-Add it to your MCP servers as "holdfast", the way your app does it:
-  Claude Code: claude mcp add --transport http holdfast ${url}/mcp
-  Codex: codex mcp add holdfast --url ${url}/mcp
-  Gemini CLI: gemini mcp add --transport http holdfast ${url}/mcp
-  Cursor and other apps: in the MCP settings, under "mcpServers", add "holdfast": { "url": "${url}/mcp" }
-Then call get_status and tell me what my printer is doing.
+Add it to your MCP servers as "holdfast", however your app does that. Then call get_status and tell me what my printer is doing.
 
 You can check the printer, take camera photos, pause, switch the light and ask to start a print. I approve every start in the Holdfast app.`;
 // Friendlier names for the apps people use most; anything else shows the name its app gave.
