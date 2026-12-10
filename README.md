@@ -60,8 +60,10 @@ one. There is nothing to install: Holdfast has no dependencies.
       paste it into your agent's app on your computer. It connects itself, then you can just ask it how your print is
       going.
 
-The printer allows one app at a time. While Holdfast is connected, the Anycubic app and slicer can't reach it over
-LAN; use **Disconnect** at the bottom of the app when you need them.
+The printer takes one connection at a time. Holdfast holds it and shares it: the app on every phone and computer,
+and every agent you connect, all at once. The **Connections** section at the bottom of the app shows the printer and
+your agents. From there you can connect another agent, change the printer's address (or switch to a different P1),
+or **Disconnect** if you want to use the Anycubic app instead.
 
 ### Reaching it away from home, and alerts
 
@@ -101,8 +103,9 @@ printer  <-- one connection -->  bridge  <-- your private network -->  phone / d
 
 Step 2 of Setup gives you one prompt for any agent that can use MCP tools. It holds Holdfast's address and tells the
 agent how to add Holdfast as an MCP server (Streamable HTTP at `/mcp`). There's no key to copy: each agent's app says
-its own name when it connects, and the Setup page lists it ("Claude Code, active now"). Agents talk to Holdfast, never to the
-printer, so the app and your agent work at the same time.
+its own name when it connects, and Connections lists it ("Claude Code, active now"). Agents talk to Holdfast, never to the
+printer, so you can connect as many as you like (Claude and ChatGPT together, or Claude Code on two computers) and
+none of them knocks another off. Use **Connect another agent** under Connections to get the prompt again.
 
 Agents can check the printer, take camera photos, read past prints, check and add files, switch the light and pause.
 They can only *ask* to start a print; the request appears in the app, and nothing starts until you tick the checklist

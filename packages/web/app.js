@@ -135,15 +135,15 @@ function render() {
   $("#light").disabled = c.state !== "online";
   if (lightWant && (Date.now() > lightWant.until || (S.printer.light === 1) === lightWant.on)) lightWant = null;
   $("#light").setAttribute("aria-pressed", String(lightWant ? lightWant.on : S.printer.light === 1));
-  $("#change-printer").textContent = "Setup";
-  renderConnNote(running);
+  renderConns(running);
 
   // vat check after a stopped or failed print
   const lock = S.vatLock?.on;
   $("#vatlock").hidden = !lock;
   if (lock) $("#vat-reason").textContent = S.vatLock.reason;
 
-  if (!$("#view-setup").hidden) { renderSetupIntro(); renderAgents(); }
+  if (!$("#view-setup").hidden) renderSetupIntro();
+  renderAgents();
   renderSlab(running, pct);
   renderFacts();
   if (!$("#view-now").hidden) drawCharts();
@@ -242,22 +242,44 @@ function renderFacts() {
   $("#temp-now").textContent = fmtF(t.resin);
   $("#temp-note").textContent = t.target ? `Heater warming to ${fmtF(t.target)} °F` : t.resin != null ? "Heater idle" : " ";
 
+  // Health: what the printer says about itself, as a ledger like the options. Holdfast asks again every 2 minutes.
   const parts = P.parts ? Object.entries(P.parts) : [];
   const PART = { tension_sensor: "peel sensor", screen: "screen", print_platform: "build plate", resin_tank: "vat" };
   const missing = parts.filter(([, v]) => !v).map(([k]) => PART[k] || k);
-  $("#stats").innerHTML = [
-    row("Status", P.status ? esc(P.status === "free" ? "Free" : P.status === "busy" ? "Busy" : P.status) : null),
-    row("Parts", parts.length ? (missing.length ? `<span class="bad">Missing: ${esc(missing.join(", "))}</span>` : "All present") : null),
-    row("Wi-Fi", P.wifi ? `${P.wifi.word} <small>${P.wifi.percent}%</small>` : null),
-    row("Storage", P.space?.free != null ? `${mb(P.space.free)} free <small>of ${mb(P.space.total)}</small>` : null),
-    row("Vat film", P.film?.times != null ? `Used ${P.film.times} times <small>${P.film.layers?.toLocaleString() ?? "?"} layers</small>` : null),
-    row("Screen use", P.usage?.screen != null ? `${P.usage.screen} <small>(unit unknown)</small>` : null),
-    row("UV light use", P.usage?.uv != null ? `${P.usage.uv} <small>(unit unknown)</small>` : null),
-    row("Time-lapse", S.timelapse?.frames ? `Recording <small>${S.timelapse.frames} frames so far</small>` : S.lastPrint?.timelapse ? "Ready for the last print <small>(Replay)</small>" : "Starts with the next print"),
-    row("Printer's videos", P.videos ? `${P.videos.count} on the printer <small>${mb(P.videos.bytes)}. Delete old ones on its screen</small>` : null),
-    row("Firmware", P.firmware ? `${esc(P.firmware)}${S.proven && !S.proven.firmware.includes(P.firmware) ? `<small> Holdfast was tested on ${esc(S.proven.firmware.join(", "))} only</small>` : ""}` : null),
-    row("Camera", S.camera.available ? (S.camera.live ? `Live <small>${S.camera.viewers} watching</small>` : "Ready") : esc(S.camera.detail)),
+  const line = (name, value, what, { cls = "", meter = null } = {}) => value == null ? "" : `<li class="${cls}">
+      <span class="sw-name">${name}</span><span class="sw-state">${value}</span>
+      ${meter != null ? `<span class="meter" aria-hidden="true"><i data-w="${Math.max(0, Math.min(1, meter))}"></i></span>` : ""}
+      ${what ? `<span class="sw-what">${what}</span>` : ""}</li>`;
+  const grp = (title, rows) => { const r = rows.join(""); return r.trim() ? `<li class="sw-group">${title}</li>${r}` : ""; };
+  const sp = P.space, tl = S.timelapse, cam = S.camera, fw = P.firmware, tested = S.proven?.firmware || [];
+  const html = [
+    grp("Parts and wear", [
+      line("Parts", !parts.length ? null : missing.length ? `Missing: ${esc(missing.join(", "))}` : "All present",
+        missing.length ? "The printer doesn't detect it. Check it is seated properly." : "Build plate, vat, screen and peel sensor are detected.", { cls: missing.length ? "bad" : "" }),
+      line("Vat film", P.film?.layers != null ? `${P.film.layers.toLocaleString()} layers` : null,
+        P.film?.times != null ? `${P.film.times} print${P.film.times === 1 ? "" : "s"} on this film, counted since the printer's film counter was last reset.` : ""),
+      line("UV light", P.usage?.uv != null ? `${Number(P.usage.uv).toFixed(1)} hours` : null, "Total time the UV light has been on."),
+      line("Screen", P.usage?.screen != null ? `${P.usage.screen}` : null, "The printer's own screen counter. Anycubic doesn't say its unit."),
+    ]),
+    grp("Storage", [
+      line("Storage", sp?.free != null ? `${mb(sp.free)} free <small>of ${mb(sp.total)}</small>` : null, "", { meter: sp?.total ? 1 - sp.free / sp.total : null }),
+      line("Printer's videos", P.videos ? `${P.videos.count} <small>${mb(P.videos.bytes)}</small>` : null, "Saved by the printer's own Time-lapse option. Delete old ones on its touchscreen."),
+    ]),
+    grp("Camera and network", [
+      line("Camera", cam.available ? (cam.live ? (cam.viewers ? `Live <small>${cam.viewers} watching</small>` : "On <small>nobody watching</small>") : "Ready") : "Off", cam.available ? "" : esc(cam.detail)),
+      line("Holdfast time-lapse", tl?.frames ? `Recording <small>${tl.frames} pictures</small>` : S.lastPrint?.timelapse ? "Ready" : "Next print",
+        tl?.frames ? "Holdfast's own, from the camera. Watch it under Replay when the print ends." : S.lastPrint?.timelapse ? "The last print's is under Replay." : "Holdfast makes one from the camera during every print."),
+      line("Wi-Fi", P.wifi ? `${P.wifi.word} <small>${P.wifi.percent}%</small>` : null, "", { meter: P.wifi ? P.wifi.percent / 100 : null }),
+      line("Firmware", fw ? esc(fw) : null, fw && tested.length && !tested.includes(fw) ? `Holdfast was tested on ${esc(tested.join(", "))} only.` : "The version Holdfast is tested on.",
+        { cls: fw && tested.length && !tested.includes(fw) ? "differs" : "" }),
+    ]),
   ].join("");
+  const stats = $("#stats");
+  if (stats.dataset.html !== html) {
+    stats.dataset.html = html;
+    stats.innerHTML = html || `<li class="sw-wait">Shown once the printer reports it.</li>`;
+    for (const i of $$(".meter i", stats)) i.style.width = `${Number(i.dataset.w) * 100}%`;   // set here: the page allows no inline styles
+  }
 }
 
 function drawCharts() { drawPeel($("#chart-peel"), peel); drawTemp($("#chart-temp"), tempHistory, toF); }
@@ -302,31 +324,38 @@ $("#pause").addEventListener("pointerdown", async (e) => {   // answers on press
 $("#pause").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.dispatchEvent(new PointerEvent("pointerdown")); } });
 $("#vat-ok").addEventListener("change", (e) => ($("#vat-done").disabled = !e.currentTarget.checked));
 $("#vat-done").addEventListener("click", async () => { try { await api("/vat/checked", {}); $("#vat-ok").checked = false; } catch (err) { flash(err.message); } });
-// The connection is one quiet line at the bottom. Disconnecting during a print asks once more, because
-// Holdfast then can't watch or pause it.
+// Connections, at the bottom of Now: the printer Holdfast holds, and the agents that talk to Holdfast.
+// Disconnecting during a print asks once more, because Holdfast then can't watch or pause it.
 let confirmDisconnect = false;
-function renderConnNote(running) {
-  const c = S.connection, note = $("#conn-note");
-  const btn = (act, label, cls = "") => `<button class="link-btn ${cls}" type="button" data-conn-act="${act}">${label}</button>`;
+function renderConns(running) {
+  const c = S.connection, st = S.setup || {};
   if (c.state !== "online") confirmDisconnect = false;
-  let html;
-  if (c.state === "setup") html = `No printer set up yet. ${btn("setup", "Set up your printer")}`;
-  else if (c.state === "released") html = `Disconnected${c.until ? ` until ${clock(c.until)}` : ""}. Holdfast isn't watching the printer, so the Anycubic app or slicer can use it. ${btn("return", "Reconnect")}`;
-  else if (c.state === "offline") html = `Holdfast can't reach the printer. Is it on? If its address changed (or it's a new printer), ${btn("setup", "update it in Setup")}. ${btn("retry", "Try again now")}`;
-  else if (["held", "kicked"].includes(c.state)) html = `Holdfast isn't connected right now. ${btn("retry", "Try again now")}`;
-  else if (confirmDisconnect && running) html = `<b>Holdfast will stop watching this print and can't pause it.</b> ${btn("release", "Disconnect anyway", "warn")} ${btn("cancel", "Cancel")}`;
-  else html = `While Holdfast is connected, the Anycubic app and slicer can't reach the printer over LAN. ${btn(running ? "ask" : "release", "Disconnect")}`;
-  if (note.innerHTML !== html) note.innerHTML = html;
+  const btn = (act, label, cls = "") => `<button class="link-btn ${cls}" type="button" data-conn-act="${act}">${label}</button>`;
+  const name = S.demo ? "Demo printer" : st.configured ? st.model || "Anycubic Photon P1" : "No printer yet";
+  const where = S.demo ? "pretend, not your P1" : st.address || "";
+  const dot = c.state === "online" ? "live" : ["offline", "kicked"].includes(c.state) ? "bad" : "";
+  const row = `<span class="agent-dot ${dot}" aria-hidden="true"></span><b>${esc(name)}</b> <small>${esc([where, CONN[c.state] || c.state].filter(Boolean).join(" · "))}</small>`;
+  const change = running || S.demo ? "" : btn("setup", st.configured ? "Change printer" : "Set up your printer");
+  let what, acts;
+  if (c.state === "setup") { what = "Enter your printer's IP address to start."; acts = change; }
+  else if (c.state === "released") { what = "Holdfast let go of the printer, so the Anycubic app can use it. Holdfast and your agents can't watch it until you reconnect."; acts = `${btn("return", "Reconnect")} ${change}`; }
+  else if (c.state === "offline") { what = "Holdfast can't reach the printer. Is it on and on Wi-Fi? If its address changed, change it here."; acts = `${btn("retry", "Try again now")} ${change}`; }
+  else if (["held", "kicked"].includes(c.state)) { what = c.detail || "Another app has the printer right now."; acts = `${btn("retry", "Try again now")} ${change}`; }
+  else if (confirmDisconnect && running) { what = "<b>Holdfast will stop watching this print and can't pause it.</b>"; acts = `${btn("release", "Disconnect anyway", "warn")} ${btn("cancel", "Cancel")}`; }
+  else {
+    what = "The printer takes one connection. Holdfast holds it, watches every print, and shares it with all your agents. Disconnect only to use the Anycubic app instead.";
+    acts = `${change} ${btn(running ? "ask" : "release", "Disconnect")}`;
+  }
+  const set = (id, html) => { if ($(id).innerHTML !== html) $(id).innerHTML = html; };
+  set("#conn-printer", row); set("#conn-what", what); set("#conn-actions", acts.trim());
 }
-$("#conn-note").addEventListener("click", async (e) => {
+$("#conns").addEventListener("click", async (e) => {
   const act = e.target.closest("[data-conn-act]")?.dataset.connAct; if (!act) return;
   if (act === "setup") return show("setup");
   if (act === "ask" || act === "cancel") { confirmDisconnect = act === "ask"; return render(); }
   confirmDisconnect = false;
   try { await api({ release: "/connection/release", return: "/connection/return", retry: "/connection/retry" }[act], {}); } catch (err) { flash(err.message); }
 });
-
-$("#change-printer").addEventListener("click", (e) => { e.preventDefault(); show("setup"); });
 
 // ---------------- setup ----------------
 let sentToSetup = false;
@@ -342,12 +371,13 @@ function openSetup() {
   renderSetupIntro();
   const ip = $("#setup-ip");
   if (!ip.value && S?.setup?.address) ip.value = S.setup.address;
-  $("#setup-found").hidden = true; $("#setup-error").hidden = true; $("#agent-joined").hidden = true; $("#agent-waiting").hidden = true;
-  // Remember each agent's last connection now, so a connection that happens while this page is open stands out.
-  setupBaseline = S ? baselineOf(S.agents) : "pending";   // opened before the first state arrived: take it then
-  loadAgents();
+  $("#setup-found").hidden = true; $("#setup-error").hidden = true; $("#agent-joined").hidden = true;
+  for (const w of $$(".agent-waiting")) w.hidden = true;
+  watchForAgents();
 }
-let setupBaseline = null, leaving = null;
+// Remember each agent's last connection now, so one that connects while a prompt is on screen stands out.
+let joinBaseline = null, leaving = null;
+function watchForAgents() { joinBaseline = S ? baselineOf(S.agents) : "pending"; loadAgents(); }   // before the first state: take it then
 const baselineOf = (agents) => Object.fromEntries((agents || []).map((a) => [a.name, a.connectedAt || 0]));
 function setupError(text) { const e = $("#setup-error"); e.textContent = text; e.hidden = !text; }
 $("#setup-ip").addEventListener("input", () => { $("#setup-found").hidden = true; setupError(""); });
@@ -362,7 +392,13 @@ $("#setup-form").addEventListener("submit", async (e) => {
     const r = await api("/setup/check", { address });
     if (!r.ok) setupError(r.text);
     else if (r.demo) { found.textContent = r.text; found.hidden = false; }
-    else { await api("/setup/printer", { address }); found.textContent = `Connected to ${r.model}.`; found.hidden = false; }
+    else {
+      await api("/setup/printer", { address });
+      // Changing printers, with agents already connected: nothing more to set up, so back to the printer.
+      const done = S?.agents?.length > 0;
+      found.textContent = `Connected to ${r.model}.${done ? " Taking you to your printer…" : ""}`; found.hidden = false;
+      if (done) setTimeout(() => { if (!$("#view-setup").hidden) show("now"); }, 1600);
+    }
   } catch (err) { setupError(err.message); }
   btn.disabled = false; btn.textContent = "Connect";
 });
@@ -535,27 +571,44 @@ Add it to your MCP servers as "holdfast" (in Claude Code: claude mcp add --trans
 
 You can check the printer, take camera photos, pause, switch the light and ask to start a print. I approve every start in the Holdfast app.`;
 // Friendlier names for the apps people use most; anything else shows the name its app gave.
-const AGENT_NAMES = { "claude-code": "Claude Code", "claude-ai": "Claude", codex: "Codex", "codex-mcp-client": "Codex", "gemini-cli-mcp-client": "Gemini CLI", "gemini-cli": "Gemini CLI", cursor: "Cursor", "cursor-vscode": "Cursor" };
+const AGENT_NAMES = { "claude-code": "Claude Code", "claude-ai": "Claude", chatgpt: "ChatGPT", "openai-mcp": "ChatGPT", codex: "Codex", "codex-mcp-client": "Codex", "gemini-cli-mcp-client": "Gemini CLI", "gemini-cli": "Gemini CLI", cursor: "Cursor", "cursor-vscode": "Cursor" };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : day(t); };
 function renderAgents() {
   const list = S?.agents || [];
   const html = list.map((a) => {
     const live = Date.now() - a.lastSeen < 10 * 60000;
-    return `<li><span><span class="agent-dot${live ? " live" : ""}" aria-hidden="true"></span><b>${esc(AGENT_NAMES[a.name] || a.name)}</b> <small>${live ? "active now" : `last seen ${ago(a.lastSeen)}`}</small></span>
+    const many = a.sessions > 1 ? `, ${a.sessions} connections` : "";
+    return `<li><span><span class="agent-dot${live ? " live" : ""}" aria-hidden="true"></span><b>${esc(AGENT_NAMES[a.name] || a.name)}</b> <small>${live ? `active now${many}` : `last seen ${ago(a.lastSeen)}`}</small></span>
       <button class="link-btn" type="button" data-forget-agent="${esc(a.name)}">Forget</button></li>`;
   }).join("");
-  if ($("#agents").innerHTML !== html) $("#agents").innerHTML = html;
+  if ($("#agents-setup").innerHTML !== html) $("#agents-setup").innerHTML = html;
+  const now = html || `<li class="agents-none">None yet.</li>`;
+  if ($("#agents-now").innerHTML !== now) $("#agents-now").innerHTML = now;
   $("#agents-wrap").hidden = !list.length;
-  // An agent connected while Setup is open: setup is done. Say so, then go to the printer.
-  if (setupBaseline === "pending") { setupBaseline = baselineOf(list); return; }
-  const joined = setupBaseline && S?.setup?.configured && list.find((a) => (a.connectedAt || 0) > (setupBaseline[a.name] ?? 0));
-  if (joined && !leaving && !$("#view-setup").hidden) {
+  $("#add-agent").textContent = !$("#add-agent-box").hidden ? "Close" : list.length ? "Connect another agent" : "Connect an agent";
+  // An agent connected while its prompt is on screen: say so. From Setup, that finishes setup: go to the printer.
+  if (joinBaseline === "pending") { joinBaseline = baselineOf(list); return; }
+  const onSetup = !$("#view-setup").hidden, onNow = !$("#view-now").hidden && !$("#add-agent-box").hidden;
+  const joined = joinBaseline && S?.setup?.configured && list.find((a) => (a.connectedAt || 0) > (joinBaseline[a.name] ?? 0));
+  if (joined && !leaving && (onSetup || onNow)) {
     $("#agent-joined-name").textContent = `${AGENT_NAMES[joined.name] || joined.name} is connected`;
-    $("#agent-joined").hidden = false; $("#agent-waiting").hidden = true;
-    leaving = setTimeout(() => { leaving = null; setupBaseline = null; $("#agent-joined").hidden = true; if (!$("#view-setup").hidden) show("now"); }, 2800);
+    $("#agent-joined-sub").textContent = onSetup ? "You're all set. Taking you to your printer…" : "It can use your printer now, alongside any others.";
+    $("#agent-joined").hidden = false;
+    for (const w of $$(".agent-waiting")) w.hidden = true;
+    leaving = setTimeout(() => {
+      leaving = null; joinBaseline = null; $("#agent-joined").hidden = true;
+      if (onSetup && !$("#view-setup").hidden) show("now");
+      else toggleAddAgent(false);
+    }, 2800);
   }
 }
-function loadAgents() { $("#agent-cmd").textContent = agentPrompt(location.origin); renderAgents(); }
+function loadAgents() { for (const c of $$(".agent-cmd")) c.textContent = agentPrompt(location.origin); renderAgents(); }
+function toggleAddAgent(open) {
+  $("#add-agent-box").hidden = !open; $("#add-agent").setAttribute("aria-expanded", String(open));
+  for (const w of $$(".agent-waiting")) w.hidden = true;
+  if (open) watchForAgents(); else { joinBaseline = null; renderAgents(); }
+}
+$("#add-agent").addEventListener("click", () => toggleAddAgent($("#add-agent-box").hidden));
 // Browsers only allow the modern clipboard on https pages; on a home network's plain http the older copy command
 // still works (phones included), so one tap always copies.
 function copyText(text) {
@@ -566,16 +619,17 @@ function copyText(text) {
   t.remove();
   return ok;
 }
-$("#agent-copy").addEventListener("click", async () => {
-  const text = $("#agent-cmd").textContent, btn = $("#agent-copy");
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest(".agent-copy"); if (!btn) return;
+  const box = btn.closest(".agent-key"), text = $(".agent-cmd", box).textContent;
   let ok = false;
   if (navigator.clipboard && isSecureContext) { try { await navigator.clipboard.writeText(text); ok = true; } catch {} }
   if (!ok) ok = copyText(text);
   btn.textContent = ok ? "Copied" : "Couldn't copy: press and hold the text";
-  $("#agent-waiting").hidden = false;   // this page is listening for the agent now
+  $(".agent-waiting", box).hidden = false;   // this page is listening for the agent now
   if (ok) setTimeout(() => (btn.textContent = "Copy"), 2500);
 });
-$("#agents").addEventListener("click", async (e) => {
+for (const ul of $$(".agents")) ul.addEventListener("click", async (e) => {
   const name = e.target.closest("[data-forget-agent]")?.dataset.forgetAgent; if (!name) return;
   try { await api("/agents/forget", { name }); } catch (err) { flash(err.message); }
 });

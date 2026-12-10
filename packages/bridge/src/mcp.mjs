@@ -79,12 +79,12 @@ export class Presence {
     const name = String(c.title || c.name || "An agent").replace(/[^\w .()'+-]/g, "").slice(0, 60) || "An agent";
     const id = crypto.randomUUID();
     if (this.sessions.size >= 200) this.sessions.delete(this.sessions.keys().next().value);
-    this.sessions.set(id, { name, version: String(c.version || "").slice(0, 20) });
+    this.sessions.set(id, { name, version: String(c.version || "").slice(0, 20), at: Date.now() });
     this.seen(this.sessions.get(id), true);
     return id;
   }
   /** A request in a known session: still here. False if the session is unknown (after a restart: reconnect). */
-  touch(id) { const s = this.sessions.get(id); if (!s) return false; this.seen(s); return true; }
+  touch(id) { const s = this.sessions.get(id); if (!s) return false; s.at = Date.now(); this.seen(s); return true; }
   seen({ name, version }, force = false) {
     const all = this.store.get("agentsSeen", {}), prev = all[name];
     if (!force && prev && Date.now() - prev.lastSeen < 30000) return;   // write at most every 30 s per agent
@@ -93,7 +93,13 @@ export class Presence {
     this.store.set("agentsSeen", all);
     this.onChange?.();
   }
-  list() { return Object.values(this.store.get("agentsSeen", {})).sort((a, b) => b.lastSeen - a.lastSeen); }
+  /** Every agent seen, newest first. Any number can be connected at once (Claude and ChatGPT together, or two
+   * computers running Claude Code): `sessions` counts each one's connections active in the last 10 minutes. */
+  list() {
+    const live = {}, since = Date.now() - 10 * 60000;
+    for (const s of this.sessions.values()) if (s.at > since) live[s.name] = (live[s.name] || 0) + 1;
+    return Object.values(this.store.get("agentsSeen", {})).map((a) => ({ ...a, sessions: live[a.name] || 0 })).sort((a, b) => b.lastSeen - a.lastSeen);
+  }
   /** Take an agent off the list, and end its sessions so it only comes back by connecting again. */
   forget(name) {
     const all = this.store.get("agentsSeen", {}); delete all[name]; this.store.set("agentsSeen", all);
@@ -104,7 +110,7 @@ export class Presence {
 }
 
 /** A friendly name for what an agent's app calls itself ("claude-code" -> "Claude Code"). */
-const AGENT_NAMES = { "claude-code": "Claude Code", "claude-ai": "Claude", codex: "Codex", "codex-mcp-client": "Codex", "gemini-cli": "Gemini CLI", "gemini-cli-mcp-client": "Gemini CLI", cursor: "Cursor", "cursor-vscode": "Cursor" };
+const AGENT_NAMES = { "claude-code": "Claude Code", "claude-ai": "Claude", chatgpt: "ChatGPT", "openai-mcp": "ChatGPT", codex: "Codex", "codex-mcp-client": "Codex", "gemini-cli": "Gemini CLI", "gemini-cli-mcp-client": "Gemini CLI", cursor: "Cursor", "cursor-vscode": "Cursor" };
 export const agentLabel = (name) => (name ? AGENT_NAMES[name] || name : "Your agent");
 
 export function createMcp(ctx) {

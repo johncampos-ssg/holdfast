@@ -84,6 +84,20 @@ test("an agent can add a file and ask, but only a person can start", async () =>
   assert.equal((await call("pause_print")).isError, true, "nothing to pause while idle");
 });
 
+test("several agents at once: Claude and ChatGPT both connected, neither knocks the other off", async () => {
+  const claude = (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "2.1" } })).sid;
+  const chatgpt = (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "chatgpt", version: "1" } })).sid;
+  const second = (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "2.1" } })).sid;   // Claude Code on another computer
+  assert.ok(claude && chatgpt && second && new Set([claude, chatgpt, second]).size === 3);
+  // Interleaved calls from all three, all answered, and the printer still has exactly one connection (Holdfast's).
+  const answers = await Promise.all([claude, chatgpt, second, chatgpt, claude].map((session) => rpc("tools/call", { name: "get_status", arguments: {} }, { session })));
+  for (const a of answers) { assert.equal(a.status, 200); assert.match(a.body.result.content[0].text, /Idle/); }
+  assert.equal(fake.clients(), 1, "one printer connection, shared");
+  const agents = (await get("/api/v1/state")).agents;
+  assert.ok(agents.find((a) => a.name === "chatgpt")?.sessions >= 1);
+  assert.ok(agents.find((a) => a.name === "claude-code")?.sessions >= 2, "two computers running Claude Code count as two connections");
+});
+
 test("other websites are refused, and the app can forget an agent", async () => {
   assert.equal((await rpc("tools/list", {}, { origin: "http://evil.example" })).status, 403);
   assert.equal((await app("/api/v1/agents/forget", { name: "claude-code" })).status, 200);

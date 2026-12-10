@@ -39,6 +39,8 @@ decoded from the sliced file's own layers, growing in 3D as layers are reported.
 - Temperatures in °F.
 - Alerts (Web Push) need an https address: a private HTTPS proxy in front of the bridge.
 - Setup is two steps: the printer's IP address, then a prompt for the owner's agent (Claude, ChatGPT, Gemini).
+- Holdfast is the one connection to the printer and shares it: any number of agents can be connected at once. Connections (bottom of Now) shows the printer and every agent, and is where you connect another agent, change the printer or disconnect.
+- One printer per Holdfast. A second printer would be a second Holdfast; one app for several printers is not built yet.
 
 ## Brand Commitments
 - Name: Holdfast. No other brand name, maker name or person appears in the app or the repo.

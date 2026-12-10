@@ -67,10 +67,12 @@ export class PrinterLink extends EventEmitter {
         backoff = this.o.minBackoff;
         this.setStatus("online");
         this.s.m.listeners.add((topic, msg) => this.emit("message", msg, topic));
-        queryAll(this.s);
-        this.s.send("file", "file", "listVideo", { path: "/" });   // the printer's own time-lapses (list only)
+        this.refreshAll();
         if (this.cameraWanted) this.s.send("video", "video", "startCapture");
-        const refresh = setInterval(() => { if (this.online) this.refresh(); }, this.o.refreshMs);
+        // Every 30 s the fast readings; every 4th time also the slow ones (vat film, UV hours, storage, videos), which
+        // the printer never pushes by itself.
+        let ticks = 0;
+        const refresh = setInterval(() => { if (!this.online) return; if (++ticks % 4) this.refresh(); else this.refreshAll(); }, this.o.refreshMs);
         await new Promise((r) => { if (this.s.m.err) return r(); this.s.m.closeListeners.add(r); });
         clearInterval(refresh);
       } catch (e) {
@@ -130,7 +132,11 @@ export class PrinterLink extends EventEmitter {
       for (const k of ["resin_temp", "resin_target_temp", "signal_strength", "connect"]) send("properties", "properties", "read", [k]);
     } catch {}
   }
-  refreshAll() { if (this.online) queryAll(this.s); }
+  /** Everything, slow facts included. Read-only questions, over the connection Holdfast already holds. */
+  refreshAll() {
+    if (!this.online || !this.s) return;
+    try { queryAll(this.s); this.s.send("file", "file", "listVideo", { path: "/" }); } catch {}   // the printer's own time-lapses (list only)
+  }
 
   /**
    * Run one command against the live session, one at a time. `urgent` (pause) jumps ahead of waiting commands.

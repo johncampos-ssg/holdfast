@@ -195,9 +195,36 @@ body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minma
 .chart canvas { width: 100%; height: 100%; display: block; }
 .tip { position: absolute; top: 0; pointer-events: none; background: var(--ink); color: var(--paper); font-size: 12px; padding: 5px 8px; border-radius: 6px; white-space: nowrap; transform: translateX(-50%); }
 
-/* the connection: one quiet line at the bottom, not a section */
-.conn-note { margin-top: 28px; color: var(--muted); font-size: 13px; max-width: 72ch; }
-.conn-note b { color: var(--ink); font-weight: 500; }
+/* health: the same ledger as the options, without the switch square */
+.ledger li:not(.sw-group):not(.sw-wait) { grid-template-columns: minmax(0, 1fr) auto; }
+.ledger .sw-what { grid-column: 1 / -1; }
+.ledger .sw-state { color: var(--ink); text-align: right; }
+.ledger .sw-state small { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.ledger li.bad .sw-state { color: var(--failed); }
+.ledger li.differs .sw-state, .ledger li.differs .sw-what { color: var(--paused); }
+.meter { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--soft); overflow: hidden; margin: 6px 0 2px; }
+.meter i { display: block; height: 100%; width: 0; background: var(--ink); border-radius: inherit; }
+
+/* connections: the printer Holdfast holds, and every agent that talks to Holdfast */
+.conns { padding-top: 24px; }
+.conns h2 { font-size: 15px; font-weight: 600; }
+.conns-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.conn-col { min-width: 0; padding: 4px var(--gap) 8px 0; }
+.conn-col + .conn-col { padding: 4px 0 8px var(--gap); border-left: 1px solid var(--line); }
+.conn-col h3 { font-size: 12px; font-weight: 500; color: var(--muted); padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
+.conn-row { padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+.conn-row b, .conns .agents b { font-weight: 500; }
+.conn-row small { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+.conn-what { color: var(--muted); font-size: 13px; margin-top: 10px; max-width: 58ch; }
+.conn-what b { color: var(--ink); font-weight: 500; }
+.conn-actions { margin-top: 10px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.conn-actions:empty { display: none; }
+.conn-actions .link-btn { margin-left: 0; }
+.conns .agents { margin-top: 0; }
+.conns .agents li { padding: 11px 0; font-size: 14.5px; }
+.agents-none { color: var(--muted); }
+.agent-dot.bad { background: var(--failed); }
+#add-agent-box { margin-top: 6px; }
 .link-btn {
   appearance: none; border: 0; background: none; padding: 12px 0; margin: -12px 0 -12px 4px; font: inherit; font-weight: 500; color: var(--ink);   /* 44 px to touch, no taller line */
   text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer;
@@ -341,6 +368,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   .gauges { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; margin-top: 24px; }
   .panels { grid-template-columns: 1fr; grid-template-areas: "temp" "settings" "peel" "printer"; grid-template-rows: auto; }
   .panel, .panel[aria-labelledby="h-settings"] { padding: 22px 0 24px; border-right: 0; }
+  .conns-grid { grid-template-columns: 1fr; }
+  .conn-col, .conn-col + .conn-col { padding: 4px 0 12px; border-left: 0; }
   .lib-item, .hist-item { grid-template-columns: 88px minmax(0, 1fr); gap: 14px; }
   .lib-thumb, .hist-thumb { width: 88px; }
   .hist-item .badge { grid-column: 2; justify-self: start; margin-top: -4px; }

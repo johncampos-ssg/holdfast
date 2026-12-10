@@ -116,6 +116,7 @@ async function endPhoto(printId, { wait = 45000 } = {}) {
 }
 
 model.on("finished", async ({ printId, file }) => {
+  link.refreshAll();   // vat film, UV hours and storage changed with this print
   let photo = null;
   try { photo = (await endPhoto(printId, { wait: config.demo ? 3000 : 45000 })).photo; } catch (e) { log("end photo failed:", e.message); }
   // The time-lapse is built after the end photo, so it can close on it.

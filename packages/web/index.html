@@ -105,12 +105,35 @@
         <div class="chart chart-tall" id="chart-peel"><canvas></canvas><div class="tip" hidden></div></div>
       </section>
       <section class="panel" aria-labelledby="h-printer">
-        <h2 id="h-printer">Printer</h2>
-        <dl class="facts" id="stats"></dl>
+        <h2 id="h-printer">Health</h2>
+        <ul class="switches ledger" id="stats"></ul>
       </section>
     </div>
 
-    <p class="conn-note" id="conn-note" aria-live="polite"></p>
+    <!-- Connections: the printer Holdfast holds, and every agent that talks to Holdfast. -->
+    <section class="conns" id="conns" aria-labelledby="conns-h">
+      <h2 id="conns-h">Connections</h2>
+      <div class="conns-grid">
+        <div class="conn-col">
+          <h3>Printer</h3>
+          <div class="conn-row" id="conn-printer"></div>
+          <p class="conn-what" id="conn-what"></p>
+          <p class="conn-actions" id="conn-actions" aria-live="polite"></p>
+        </div>
+        <div class="conn-col">
+          <h3>Agents</h3>
+          <ul class="agents" id="agents-now"></ul>
+          <p class="conn-what">Connect as many as you like. Claude, ChatGPT and Gemini can all be connected at the same time; they talk to Holdfast, and Holdfast talks to the printer.</p>
+          <p class="conn-actions"><button class="link-btn" type="button" id="add-agent" aria-expanded="false" aria-controls="add-agent-box">Connect an agent</button></p>
+          <div class="agent-key" id="add-agent-box" hidden>
+            <p class="step-aside">Paste this into the agent's app on your computer.</p>
+            <pre class="cmd agent-cmd"></pre>
+            <button class="btn agent-copy" type="button">Copy</button>
+            <p class="agent-waiting" hidden><span class="agent-dot waiting" aria-hidden="true"></span>Now paste it into your agent. Waiting for it to connect…</p>
+          </div>
+        </div>
+      </div>
+    </section>
   </section>
 
   <!-- ================= SEND ================= -->
@@ -163,16 +186,16 @@
           <h2>Send this to your favorite agent</h2>
           <p class="step-aside">It connects your agent to the printer. Then just ask it how your print is going. Use the app on your computer; a chat in a web browser can't reach your home network. Starting a print is always your call, here in Holdfast.</p>
           <div class="agent-key" id="agent-key">
-            <pre class="cmd" id="agent-cmd"></pre>
-            <button class="btn" type="button" id="agent-copy">Copy</button>
-            <p class="agent-waiting" id="agent-waiting" hidden><span class="agent-dot waiting" aria-hidden="true"></span>Now paste it into your agent. Waiting for it to connect…</p>
+            <pre class="cmd agent-cmd"></pre>
+            <button class="btn agent-copy" type="button">Copy</button>
+            <p class="agent-waiting" hidden><span class="agent-dot waiting" aria-hidden="true"></span>Now paste it into your agent. Waiting for it to connect…</p>
           </div>
         </div>
       </li>
     </ol>
     <div id="agents-wrap" hidden>
       <h2 class="agents-h">Connected agents</h2>
-      <ul class="agents" id="agents"></ul>
+      <ul class="agents" id="agents-setup"></ul>
     </div>
   </section>
 
@@ -212,12 +235,12 @@
   <div class="agent-joined-card">
     <svg class="agent-joined-check" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="25"/><path d="M15 27l7.5 7.5L38 19"/></svg>
     <p class="agent-joined-name" id="agent-joined-name"></p>
-    <p class="agent-joined-sub">You're all set. Taking you to your printer…</p>
+    <p class="agent-joined-sub" id="agent-joined-sub">You're all set. Taking you to your printer…</p>
   </div>
 </div>
 
 <footer class="foot">
-  <p>Holdfast is free and open source. Not affiliated with or endorsed by Anycubic. <a href="/setup" id="change-printer">Setup</a></p>
+  <p>Holdfast is free and open source. Not affiliated with or endorsed by Anycubic.</p>
 </footer>
 </body>
 </html>
