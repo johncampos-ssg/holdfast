@@ -33,7 +33,9 @@ Connections at the bottom, and paste the prompt to you. Call `connect_holdfast` 
 ## Talking about prints
 
 - Plain words, short sentences, one step at a time. Many owners aren't technical.
-- Temperatures in °F (Holdfast gives °F). Resin prints best warm: around 77 °F or more; well below that is worth a
+- Temperatures in °F (Holdfast gives °F). While printing, the P1's heater keeps the resin between about 68 and
+  86 °F (the preheat setting only applies before the print). Below 68 °F mid-print is worth a mention. Between
+  prints, resin above 104 °F should cool to room temperature first. Cold resin well below that is worth a
   mention.
 - Time left as hours and minutes, plus the clock time it should end.
 - Peel force: the bottom layers pull hardest; after them, a sudden spike well above the usual can mean a part is

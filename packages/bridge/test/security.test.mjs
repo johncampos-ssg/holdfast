@@ -15,7 +15,7 @@ import { openStore } from "../src/store.mjs";
 import { Model } from "../src/model.mjs";
 import { badArgs, TOOLS, Presence, agentLabel } from "../src/mcp.mjs";
 import { readEntry, makeZip, bottomCheck, buildModel } from "../../protocol/src/index.mjs";
-import { fileReport, Library } from "../src/send.mjs";
+import { fileReport, Library, Requests } from "../src/send.mjs";
 import { safePp1 } from "../../fake-printer/src/index.mjs";
 
 const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/main.mjs");
@@ -173,4 +173,21 @@ test("no path tricks: encoded slashes and bad encodings get nothing", async () =
 test("push only goes to browser push services", async () => {
   const sub = { endpoint: "https://192.168.1.50/push", keys: { p256dh: "x", auth: "y" } };
   assert.equal((await req("/api/v1/push/subscribe", { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ subscription: sub }) })).status, 400);
+});
+
+test("the start screen passes on Anycubic's notes: a big resin job, and resin still hot from the last run", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holdfast-req-"));
+  try {
+    const store = openStore(dir), m = new Model(store);
+    const files = { "big.pp1": { good: true, report: { bottomOk: true, resinMl: 620 } }, "huge.pp1": { good: true, report: { bottomOk: true, resinMl: 1300 } }, "small.pp1": { good: true, report: { bottomOk: true, resinMl: 40 } } };
+    const reqs = new Requests(store, m, null, { get: (f) => files[f] });
+    const w = (f) => reqs.create({ file: f }).detail.warnings.join(" ");
+    assert.match(w("big.pp1"), /620 mL.*checks the level only once/);
+    assert.match(w("huge.pp1"), /more than the vat holds.*2 to 3 hours/);
+    assert.doesNotMatch(w("small.pp1"), /mL|°F/);
+    m.s.temps = { resin: 43 };
+    assert.match(w("small.pp1"), /109 °F.*cool to room temperature/);
+    m.s.temps = { resin: 35 };
+    assert.doesNotMatch(w("small.pp1"), /°F/, "warm but under 104 °F is fine");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

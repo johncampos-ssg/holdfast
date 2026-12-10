@@ -81,6 +81,7 @@ const model = new Model(store);
 model.s.demo = config.demo;
 model.s.proven = PROVEN;   // the one printer and firmware Holdfast is tested on; the app says so when yours differs
 const savedPrinter = store.get("printer");
+model.s.maintenance = store.get("maintenance", {});
 model.s.setup = config.demo ? { configured: true, demo: true, model: "Anycubic Photon P1" } : { configured: !!ip, address: ip, model: savedPrinter?.model ?? null };
 const envMs = (k) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : undefined);   // test-only timing overrides
 const link = new PrinterLink({ ip, httpPort, lockFile: path.join(config.dataDir, "holdfast.lock"), log,

@@ -15,6 +15,11 @@ models are refused.
 - Agents: an MCP server built into the bridge (agents can look, pause and ask; never start), and a Claude Code
   plugin with a skill and shortcuts.
 - Demo mode with a built-in pretend printer.
+- From Anycubic's own P1 instructions: the resin temperature note knows the heater keeps 68-86 °F while printing and
+  warns below 68 °F; the start screen notes big resin jobs (the level is checked only once) and resin still above
+  104 °F; Smart features note that solid prints can take 20-50% longer; after a finished print, the after-each-use
+  steps; a maintenance schedule (rails monthly, Z screw every 3 months, film when asked) with Done today; a tip to
+  reserve the printer's address; pausing shows the plate 40 mm up in 3D.
 - A menu (top right) with icons: Home, Send, Prints, Health, Connections. Pause stays outside it.
 - Connections: the printer and every connected agent in one place; any number of agents at once; connect another
   agent, change the printer or disconnect from there.

@@ -98,6 +98,18 @@ test("several agents at once: Claude and ChatGPT both connected, neither knocks 
   assert.ok(agents.find((a) => a.name === "claude-code")?.sessions >= 2, "two computers running Claude Code count as two connections");
 });
 
+test("maintenance: a person marks a job done; agents and other websites can't", async () => {
+  const done = await app("/api/v1/maintenance", { task: "rails" });
+  assert.equal(done.status, 200);
+  assert.ok(Date.now() - (await done.json()).rails < 5000);
+  assert.ok((await get("/api/v1/state")).maintenance.rails, "the app sees the date");
+  assert.equal((await app("/api/v1/maintenance", { task: "firmware" })).status, 400, "only the known jobs");
+  const agent = await fetch(`${base}/api/v1/maintenance`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "screw" }) });
+  assert.equal(agent.status, 403, "not from an agent's connection");
+  const other = await fetch(`${base}/api/v1/maintenance`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://evil.example" }, body: JSON.stringify({ task: "screw" }) });
+  assert.equal(other.status, 403, "not from another website");
+});
+
 test("other websites are refused, and the app can forget an agent", async () => {
   assert.equal((await rpc("tools/list", {}, { origin: "http://evil.example" })).status, 403);
   assert.equal((await app("/api/v1/agents/forget", { name: "claude-code" })).status, 200);

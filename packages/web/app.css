@@ -253,6 +253,13 @@ body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minma
 .band-col:last-child { padding-right: 0; }
 .band-col h3 { font-size: 12px; font-weight: 500; color: var(--muted); padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
 .health .switches { margin-top: 0; }
+.maint { margin-top: 8px; }
+.maint .band-head { display: block; }
+#view-health .maint .band-sum { margin-top: 4px; font-size: 13px; }
+.maint .switches { margin-top: 10px; }
+.maint .link-btn { margin-left: 8px; font-size: 13px; }
+.afterprint { border-color: var(--line); }
+.panel-note.warn { color: var(--paused); font-weight: 500; }
 #view-health .band-sum { margin-top: 14px; font-size: 15px; max-width: 60ch; }
 #view-health .health { margin-top: calc(var(--gap) * 1.5); border-top: 1px solid var(--line); border-bottom: 0; padding-top: 8px; }
 .band-head .link-btn { margin: -12px 0; font-size: 14px; }

@@ -197,6 +197,15 @@ export function createServer(ctx) {
     if (!ctx.timelapse?.has(id)) return fail(res, 404, "No time-lapse for this print yet.");
     sendFileWithRanges(req, res, ctx.timelapse.file(id), "video/mp4");
   });
+  // Maintenance from Anycubic's schedule: the owner marks a job done; the app works out when it's next due.
+  route("POST", "/api/v1/maintenance", async (req, res) => {
+    const { task } = await jsonBody(req);
+    if (!["rails", "screw"].includes(task)) return fail(res, 400, "Unknown maintenance job.");
+    const m = { ...store.get("maintenance", {}), [task]: Date.now() };
+    store.set("maintenance", m); model.s.maintenance = m;
+    store.event("maintenance", task === "rails" ? "Rails oiled, vents brushed" : "Z screw cleaned and greased");
+    model.changed(); json(res, 200, m);
+  }, { write: true, person: true });
   route("POST", "/api/v1/vat/checked", (req, res) => { try { model.vatChecked(); json(res, 200, { vatLock: model.s.vatLock }); } catch (e) { fail(res, 409, e.message); } }, { write: true, person: true });
   route("POST", "/api/v1/end-photo", async (req, res) => {
     try { json(res, 200, await ctx.endPhoto(model.s.lastPrint?.id ?? null, { wait: 0 })); } catch (e) { fail(res, 503, e.message); }

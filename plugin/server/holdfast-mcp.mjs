@@ -48,7 +48,7 @@ async function bridge(method, params, url = conf.url, retried = false) {
     return j.result;
   }
   if (!session || url !== conf.url) {
-    const r = await post(url, "initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: client || { name: "Claude Code (Holdfast plugin)", version: "0.1.5" } });
+    const r = await post(url, "initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: client || { name: "Claude Code (Holdfast plugin)", version: "0.1.6" } });
     session = r.headers.get("mcp-session-id"); await r.json();
   }
   let r = await post(url, method, params, session);
@@ -133,7 +133,7 @@ async function handle(msg) {
         catch { instructions = `Holdfast at ${conf.url} isn't answering right now. If the owner asks about the printer, say so and suggest checking that the computer running Holdfast is on. Never invent printer status.`; }
       const asked = msg.params?.protocolVersion;
       return reply({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1], capabilities: { tools: { listChanged: true }, prompts: { listChanged: true } },
-        serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.5" }, instructions });
+        serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.6" }, instructions });
     }
     case "ping": return reply({});
     case "tools/list": {

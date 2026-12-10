@@ -157,7 +157,7 @@ export function createScene(canvas) {
     const newLayer = (layer ?? 0) > state.layer;
     Object.assign(state, { mode, layer: layer ?? 0, total: total ?? 0, layerMm: layerMm || info?.layerMm || 0.05 });
     const grown = state.layer * state.layerMm;
-    state.targetZ = mode === "printing" || mode === "paused" ? Math.max(grown, 0.05) + (mode === "paused" ? 25 : 0) : TOP_Z;
+    state.targetZ = mode === "printing" || mode === "paused" ? Math.max(grown, 0.05) + (mode === "paused" ? 40 : 0) : TOP_Z;
     if (mode === "finished" && info) state.targetZ = Math.max(TOP_Z, info.size[2] * info.cell[2] + 40);
     applyLayer();
     if (!userMoved) frameFor(mode);

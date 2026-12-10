@@ -152,6 +152,7 @@ function render() {
   // vat check after a stopped or failed print
   const lock = S.vatLock?.on;
   $("#vatlock").hidden = !lock;
+  $("#afterprint").hidden = !(phase === "finished" && !lock);
   if (lock) $("#vat-reason").textContent = S.vatLock.reason;
 
   if (!$("#view-setup").hidden) renderSetupIntro();
@@ -222,7 +223,7 @@ function renderFacts() {
   // Printer options: what each one does, whether it is on, and whether it matches the safe profile.
   const OPT = {
     dynamicRelease: ["Intelligent Release", "The printer picks its own lift speeds instead of the file's slow ones.", 0, "smart"],
-    offLightCompensation: ["Light-off compensation", "The printer changes the wait between layers by itself.", 0, "smart"],
+    offLightCompensation: ["Light-off compensation", "The printer changes the wait between layers by itself. Anycubic says it can add 20 to 50% to a solid print.", 0, "smart"],
     platformOffsetComp: ["Z bottom compensation", "Shifts the first layers, which weakens the layers that hold the part.", 0, "smart"],
     autoTop: ["Raise plate at the end", "Lifts the plate to the top when the print ends.", null, "smart"],
     failDetection: ["Failure detection", "Watches the peel sensor for a part that came off.", 1, "help"],
@@ -252,7 +253,18 @@ function renderFacts() {
 
   const t = S.temps;
   $("#temp-now").textContent = fmtF(t.resin);
-  $("#temp-note").textContent = t.target ? `Heater warming to ${fmtF(t.target)} °F` : t.resin != null ? "Heater idle" : " ";
+  // Anycubic: the preheat target applies only before printing; while printing the heater keeps 20-30 °C (68-86 °F).
+  // After a long run, resin above 40 °C (104 °F) should cool before the next start.
+  const tn = $("#temp-note"), phase = S.phase, printingNow = ["printing", "paused"].includes(phase);
+  let note = " ", warn = false;
+  if (t.resin == null) note = " ";
+  else if (phase === "starting" && t.target) note = `Preheating to ${fmtF(t.target)} °F before the first layer`;
+  else if (printingNow && t.resin < 20) { note = "Below 68 °F. Cold resin flows back slowly; the heater should be switching on."; warn = true; }
+  else if (printingNow && t.resin > 30) note = "Above 86 °F after a warm preheat. It drifts down while printing; that's normal.";
+  else if (printingNow) note = "Normal. While printing, the heater keeps it between 68 and 86 °F.";
+  else if (t.resin > 40) { note = "Above 104 °F. Let it cool to room temperature before the next print."; warn = true; }
+  else note = t.target ? `Heater warming to ${fmtF(t.target)} °F` : "Heater idle";
+  tn.textContent = note; tn.classList.toggle("warn", warn);
 
   // Health: what the printer says about itself, as a ledger like the options. Holdfast asks again every 2 minutes.
   const parts = P.parts ? Object.entries(P.parts) : [];
@@ -298,6 +310,18 @@ function renderFacts() {
     cell("Wi-Fi", P.wifi ? `${P.wifi.word} <small>${P.wifi.percent}%</small>` : null),
   ].join("") || `<div><dt>Printer</dt><dd><small>Shown once the printer reports it.</small></dd></div>`;
   if ($("#health-glance").innerHTML !== glance) $("#health-glance").innerHTML = glance;
+  // Maintenance, from Anycubic's P1 schedule. Done dates are kept by the bridge; the film follows the printer's own count.
+  const M = S.maintenance || {}, DAY = 864e5;
+  const due = (at, days) => { if (!at) return { text: "Not marked yet", late: false }; const left = Math.round((at + days * DAY - Date.now()) / DAY); return { text: left < 0 ? `Due ${-left} day${left === -1 ? "" : "s"} ago` : left === 0 ? "Due today" : `Next in ${left} day${left === 1 ? "" : "s"}`, late: left <= 0 }; };
+  const job = (key, name, what, days) => { const d = due(M[key], days); return `<li class="${d.late ? "differs" : ""}"><span class="sw-name">${name}</span><span class="sw-state">${d.text}</span>
+      <span class="sw-what">${what}${M[key] ? ` Last done ${day(M[key])}.` : ""} <button class="link-btn" type="button" data-maint="${key}">Done today</button></span></li>`; };
+  const maint = [
+    job("rails", "Every month", "Oil the linear guide rails, and brush the dust off the air vents.", 30),
+    job("screw", "Every 3 months", "Clean the Z-axis ball screw and grease it. Use grease, never oil: oil can run down into the motor.", 91),
+    `<li><span class="sw-name">Release film</span><span class="sw-state">${P.film?.layers != null ? `${P.film.layers.toLocaleString()} layers` : "When asked"}</span><span class="sw-what">Replace it when the printer asks; it counts prints and layers itself.</span></li>`,
+    `<li><span class="sw-name">After every print</span><span class="sw-state">Each time</span><span class="sw-what">Check the plate, take the vat out and look at the film under it for leaked or cured resin, and wipe the printer down.</span></li>`,
+  ].join("");
+  if ($("#maint").innerHTML !== maint) $("#maint").innerHTML = maint;
   const stats = $("#stats");
   if (stats.dataset.html !== html) {
     stats.dataset.html = html;
@@ -349,6 +373,7 @@ $("#pause").addEventListener("pointerdown", async (e) => {   // answers on press
   try { await api("/print/pause", {}); } catch (err) { flash(err.message); btn.disabled = false; btn.textContent = "Pause"; }
 });
 $("#pause").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.dispatchEvent(new PointerEvent("pointerdown")); } });
+$("#maint").addEventListener("click", async (e) => { const k = e.target.closest("[data-maint]")?.dataset.maint; if (!k) return; try { await api("/maintenance", { task: k }); } catch (err) { flash(err.message); } });
 $("#vat-ok").addEventListener("change", (e) => ($("#vat-done").disabled = !e.currentTarget.checked));
 $("#vat-done").addEventListener("click", async () => { try { await api("/vat/checked", {}); $("#vat-ok").checked = false; } catch (err) { flash(err.message); } });
 // Connections, at the bottom of Now: the printer Holdfast holds, and the agents that talk to Holdfast.
@@ -366,7 +391,7 @@ function renderConns(running) {
   let what, acts;
   if (c.state === "setup") { what = "Enter your printer's IP address to start."; acts = change; }
   else if (c.state === "released") { what = "Holdfast let go of the printer, so the Anycubic app can use it. Holdfast and your agents can't watch it until you reconnect."; acts = `${btn("return", "Reconnect")} ${change}`; }
-  else if (c.state === "offline") { what = "Holdfast can't reach the printer. Is it on and on Wi-Fi? If its address changed, change it here."; acts = `${btn("retry", "Try again now")} ${change}`; }
+  else if (c.state === "offline") { what = "Holdfast can't reach the printer. Is it on and on Wi-Fi? The printer can get a new address after a restart; check its screen, change it here, and reserve that address in your router so it stays put."; acts = `${btn("retry", "Try again now")} ${change}`; }
   else if (["held", "kicked"].includes(c.state)) { what = c.detail || "Another app has the printer right now."; acts = `${btn("retry", "Try again now")} ${change}`; }
   else if (confirmDisconnect && running) { what = "<b>Holdfast will stop watching this print and can't pause it.</b>"; acts = `${btn("release", "Disconnect anyway", "warn")} ${btn("cancel", "Cancel")}`; }
   else {

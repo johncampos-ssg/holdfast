@@ -94,6 +94,17 @@
 
     <!-- Two independent columns, balanced by length: the recipe and peel on the left, temperature and the
          printer's options on the right. On phones they become one column: temperature first. -->
+    <!-- After a finished print: Anycubic's after-each-use steps. Quiet, never a lock. -->
+    <section class="vatlock afterprint" id="afterprint" hidden aria-labelledby="after-h">
+      <h2 id="after-h">After this print</h2>
+      <p>Finished means the printer's program ended. Its failure check watches the peel force, so it can miss a part that's only partly damaged. Look at the end photo, then:</p>
+      <ol class="steps">
+        <li>Scrape the resin off the build plate and check it for cured bits or scratches.</li>
+        <li>Take the vat out and look at the textured film under it for leaked or cured resin.</li>
+        <li>Wipe resin off the printer, the lid and the outside of the vat.</li>
+      </ol>
+    </section>
+
     <div class="panels">
       <div class="panels-col">
         <section class="panel" aria-labelledby="h-settings">
@@ -183,6 +194,7 @@
         <div>
           <h2>Enter your printer's IP address</h2>
           <p class="step-aside">On the printer's touchscreen, turn on <b>LAN mode</b> in the network settings. The same screen shows its IP address. Holdfast works with the Anycubic Photon P1 only.</p>
+          <p class="step-aside">Tip: the printer can get a new address after a restart. Reserve this address for it in your router's settings (often called a DHCP reservation) so it stays the same.</p>
           <form class="setup-form" id="setup-form" novalidate>
             <label for="setup-ip" class="sr">Printer IP address</label>
             <div class="setup-row">
@@ -225,6 +237,10 @@
     <div class="band health">
       <div class="band-grid band-3" id="stats"></div>
     </div>
+    <div class="band health maint" aria-labelledby="maint-h">
+      <div class="band-head"><h2 id="maint-h">Maintenance</h2><p class="band-sum">Anycubic's schedule for the P1. Mark a job done and Holdfast counts to the next one.</p></div>
+      <ul class="switches ledger" id="maint"></ul>
+    </div>
   </section>
 
   <!-- ================= PRINTS ================= -->
@@ -247,7 +263,7 @@
     <fieldset class="preset">
       <legend>Print options</legend>
       <label><input type="radio" name="preset" value="safe" checked> Safe profile <small>Intelligent Release and light-off compensation off, failure detection and heater on, Z bottom compensation off</small></label>
-      <label><input type="radio" name="preset" value="smart"> Smart features on <small>For the maker's own resin with their settings</small></label>
+      <label><input type="radio" name="preset" value="smart"> Smart features on <small>For the maker's own resin with their settings. Prints can take 20 to 50% longer on solid parts.</small></label>
     </fieldset>
     <fieldset class="checklist" id="ap-checklist"><legend>Before you start</legend></fieldset>
     <label class="typed" id="ap-typed-wrap" hidden>Type the file name to start it anyway<input id="ap-typed" autocomplete="off" spellcheck="false"></label>

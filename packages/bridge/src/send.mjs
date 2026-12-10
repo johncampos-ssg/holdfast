@@ -152,6 +152,13 @@ export class Requests {
     if (report && !report.bottomOk) warnings.push(`Weak bottom layers: ${report.bottomWhy.join("; ")}. The part may cure onto the vat film instead of the plate.`);
     if (!usb && !u.good) warnings.push("This file isn't on the printer yet. It will be sent first.");
     if (this.model.s.vatLock?.on) warnings.push(`Vat lock is on: ${this.model.s.vatLock.reason}`);
+    // From Anycubic's P1 instructions: the vat holds 1 L (MAX line) and the level is checked only once, before the
+    // print; after a long run, resin above 40 °C should cool to room temperature before the next start.
+    const ml = Number(report?.resinMl);
+    if (ml > 1000) warnings.push(`This print needs about ${Math.round(ml)} mL of resin, more than the vat holds (1 L). Anycubic says to add resin by hand after about 2 to 3 hours of printing.`);
+    else if (ml > 400) warnings.push(`This print needs about ${Math.round(ml)} mL of resin. The printer checks the level only once, before it starts, so fill the vat well (it holds 1 L, up to the MAX line).`);
+    const tC = this.model.s.temps?.resin;
+    if (tC != null && tC > 40) warnings.push(`The resin is ${Math.round((tC * 9) / 5 + 32)} °F. After a long run, Anycubic says to let it cool to room temperature before the next print.`);
     const r = { id: crypto.randomUUID(), kind: "start", file, createdAt: Date.now(), status: "pending",
       detail: { usb, preset, by, agentName, report, warnings, checklist: CHECKLIST, md5: u?.md5 ?? null, needsTypedName: !!(report && !report.bottomOk) } };
     this.store.saveRequest(r);
