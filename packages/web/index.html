@@ -176,6 +176,7 @@
           <div class="agent-key" id="agent-key">
             <pre class="cmd" id="agent-cmd"></pre>
             <button class="btn" type="button" id="agent-copy">Copy</button>
+            <p class="agent-waiting" id="agent-waiting" hidden><span class="agent-dot waiting" aria-hidden="true"></span>Now paste it into your agent. Waiting for it to connect…</p>
           </div>
         </div>
       </li>
@@ -217,6 +218,14 @@
     </div>
   </form>
 </dialog>
+
+<div class="agent-joined" id="agent-joined" role="status" aria-live="assertive" hidden>
+  <div class="agent-joined-card">
+    <svg class="agent-joined-check" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="25"/><path d="M15 27l7.5 7.5L38 19"/></svg>
+    <p class="agent-joined-name" id="agent-joined-name"></p>
+    <p class="agent-joined-sub">You're all set. Taking you to your printer…</p>
+  </div>
+</div>
 
 <footer class="foot">
   <p>Holdfast is free and open source. Not affiliated with or endorsed by Anycubic. <a href="/setup" id="change-printer">Setup</a></p>

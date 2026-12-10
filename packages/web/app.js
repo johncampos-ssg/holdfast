@@ -315,9 +315,13 @@ function openSetup() {
   renderSetupIntro();
   const ip = $("#setup-ip");
   if (!ip.value && S?.setup?.address) ip.value = S.setup.address;
-  $("#setup-found").hidden = true; $("#setup-error").hidden = true;
+  $("#setup-found").hidden = true; $("#setup-error").hidden = true; $("#agent-joined").hidden = true; $("#agent-waiting").hidden = true;
+  // Remember each agent's last connection now, so a connection that happens while this page is open stands out.
+  setupBaseline = S ? baselineOf(S.agents) : "pending";   // opened before the first state arrived: take it then
   loadAgents();
 }
+let setupBaseline = null, leaving = null;
+const baselineOf = (agents) => Object.fromEntries((agents || []).map((a) => [a.name, a.connectedAt || 0]));
 function setupError(text) { const e = $("#setup-error"); e.textContent = text; e.hidden = !text; }
 $("#setup-ip").addEventListener("input", () => { $("#setup-found").hidden = true; setupError(""); });
 // One button: check the printer, then use it.
@@ -514,6 +518,14 @@ function renderAgents() {
   }).join("");
   if ($("#agents").innerHTML !== html) $("#agents").innerHTML = html;
   $("#agents-wrap").hidden = !list.length;
+  // An agent connected while Setup is open: setup is done. Say so, then go to the printer.
+  if (setupBaseline === "pending") { setupBaseline = baselineOf(list); return; }
+  const joined = setupBaseline && list.find((a) => (a.connectedAt || 0) > (setupBaseline[a.name] ?? 0));
+  if (joined && !leaving && !$("#view-setup").hidden) {
+    $("#agent-joined-name").textContent = `${AGENT_NAMES[joined.name] || joined.name} is connected`;
+    $("#agent-joined").hidden = false; $("#agent-waiting").hidden = true;
+    leaving = setTimeout(() => { leaving = null; setupBaseline = null; $("#agent-joined").hidden = true; if (!$("#view-setup").hidden) show("now"); }, 2800);
+  }
 }
 function loadAgents() { $("#agent-cmd").textContent = agentPrompt(location.origin); renderAgents(); }
 // Browsers only allow the modern clipboard on https pages; on a home network's plain http the older copy command
@@ -532,6 +544,7 @@ $("#agent-copy").addEventListener("click", async () => {
   if (navigator.clipboard && isSecureContext) { try { await navigator.clipboard.writeText(text); ok = true; } catch {} }
   if (!ok) ok = copyText(text);
   btn.textContent = ok ? "Copied" : "Couldn't copy: press and hold the text";
+  $("#agent-waiting").hidden = false;   // this page is listening for the agent now
   if (ok) setTimeout(() => (btn.textContent = "Copy"), 2500);
 });
 $("#agents").addEventListener("click", async (e) => {

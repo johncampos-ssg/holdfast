@@ -316,6 +316,21 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .agent-names svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
 .brand-claude svg { fill: #d97757; }
 .agent-key { margin-top: 14px; }
+/* the moment an agent connects: a card with a check that draws itself, then home */
+.agent-joined { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: rgb(10 10 12 / 0.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: joined-fade 220ms var(--ease-out); }
+.agent-joined[hidden] { display: none; }
+.agent-joined-card { width: min(360px, 100%); padding: 32px 28px 28px; border-radius: var(--r-slab); background: var(--paper); color: var(--ink); text-align: center; box-shadow: 0 40px 80px -24px rgb(0 0 0 / 0.45); animation: joined-rise 380ms var(--ease-out); }
+.agent-joined-check { width: 76px; height: 76px; margin: 0 auto 18px; display: block; }
+.agent-joined-check circle { fill: var(--held); }
+.agent-joined-check path { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; stroke-dashoffset: 40; animation: joined-draw 420ms 180ms var(--ease-out) forwards; }
+.agent-joined-name { font-size: 21px; font-weight: 650; letter-spacing: -0.01em; }
+.agent-joined-sub { margin-top: 6px; color: var(--muted); font-size: 14.5px; }
+@keyframes joined-fade { from { opacity: 0; } }
+@keyframes joined-rise { from { opacity: 0; transform: translateY(12px) scale(0.96); } }
+@keyframes joined-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .agent-joined, .agent-joined-card { animation: none; } .agent-joined-check path { animation: none; stroke-dashoffset: 0; } }
+.agent-waiting { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.agent-waiting[hidden] { display: none; }
 .agent-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--line); margin-right: 8px; transform: translateY(-1px); }
 .agent-dot.live { background: var(--held); }
 .agent-key .btn { margin-top: 8px; }
@@ -353,3 +368,6 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
   .btn-hold.holding .hold-fill { transition: transform 1100ms linear !important; }
 }
+.agent-dot.waiting { background: var(--muted); animation: waiting 1.4s ease-in-out infinite; }
+@keyframes waiting { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .agent-dot.waiting { animation: none; } }

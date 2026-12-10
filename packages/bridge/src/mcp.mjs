@@ -88,7 +88,8 @@ export class Presence {
   seen({ name, version }, force = false) {
     const all = this.store.get("agentsSeen", {}), prev = all[name];
     if (!force && prev && Date.now() - prev.lastSeen < 30000) return;   // write at most every 30 s per agent
-    all[name] = { name, version, firstSeen: prev?.firstSeen ?? Date.now(), lastSeen: Date.now() };
+    // connectedAt changes only when the agent (re)connects: the app uses it to say "Claude Code is connected".
+    all[name] = { name, version, firstSeen: prev?.firstSeen ?? Date.now(), lastSeen: Date.now(), connectedAt: force ? Date.now() : prev?.connectedAt ?? Date.now() };
     this.store.set("agentsSeen", all);
     this.onChange?.();
   }
