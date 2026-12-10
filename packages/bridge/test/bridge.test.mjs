@@ -41,7 +41,7 @@ test("comes online and reports the printer", async () => {
 });
 
 test("writes without the app's own Origin are refused", async () => {
-  assert.equal((await post("/api/v1/light", { on: true }, { origin: null })).status, 403);
+  assert.equal((await post("/api/v1/vat/checked", {}, { origin: null })).status, 403, "a person's action needs the app's page");
   assert.equal((await post("/api/v1/light", { on: true }, { origin: "http://evil.example" })).status, 403);
   assert.equal(fake.printer.published.filter((x) => x.action === "control").length, 0);
 });

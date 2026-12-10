@@ -124,7 +124,7 @@ function render() {
   $("#vatlock").hidden = !lock;
   if (lock) $("#vat-reason").textContent = S.vatLock.reason;
 
-  if (!$("#view-setup").hidden) renderSetupIntro();
+  if (!$("#view-setup").hidden) { renderSetupIntro(); renderAgents(); }
   renderSlab(running, pct);
   renderFacts();
   if (!$("#view-now").hidden) drawCharts();
@@ -315,7 +315,7 @@ function openSetup() {
   renderSetupIntro();
   const ip = $("#setup-ip");
   if (!ip.value && S?.setup?.address) ip.value = S.setup.address;
-  $("#setup-found").hidden = true; $("#setup-error").hidden = true; $("#agent-key").hidden = true;
+  $("#setup-found").hidden = true; $("#setup-error").hidden = true;
   loadAgents();
 }
 function setupError(text) { const e = $("#setup-error"); e.textContent = text; e.hidden = !text; }
@@ -492,31 +492,30 @@ async function setupPush() {
 $("#notice").addEventListener("click", (e) => { const id = e.target.closest("[data-review]")?.dataset.review; if (id) reviewRequest(id); });
 
 // ---------------- step 2: the prompt for your agent ----------------
-// One prompt for any assistant that can use MCP tools (Claude, ChatGPT, Gemini...). It carries its own key.
-const agentPrompt = (url, key) => `Connect to my 3D printer through Holdfast.
+// One prompt for any assistant that can use MCP tools (Claude, ChatGPT, Gemini...). Nothing secret in it: just the
+// address. Agents say their own name when they connect, which is how the list below knows them.
+const agentPrompt = (url) => `Connect to my 3D printer through Holdfast.
 
-Holdfast is an MCP server (Streamable HTTP):
-  URL: ${url}/mcp
-  Header: Authorization: Bearer ${key}
+Holdfast is an MCP server (Streamable HTTP) at:
+  ${url}/mcp
 
-Add it to your MCP servers as "holdfast" (in Claude Code: claude mcp add --transport http holdfast ${url}/mcp --header "Authorization: Bearer ${key}"). Then call get_status and tell me what my printer is doing.
+Add it to your MCP servers as "holdfast" (in Claude Code: claude mcp add --transport http holdfast ${url}/mcp). Then call get_status and tell me what my printer is doing.
 
 You can check the printer, take camera photos, pause, switch the light and ask to start a print. I approve every start in the Holdfast app.`;
-async function loadAgents() {
-  let list = [];
-  try { list = await api("/agents"); } catch {}
-  $("#agents").innerHTML = list.map((a) => `<li><span><b>${esc(a.label)}</b> <small>${a.lastUsed ? `last used ${day(a.lastUsed)} ${clock(a.lastUsed)}` : "not used yet"}</small></span>
-    <button class="link-btn" type="button" data-remove-agent="${esc(a.id)}">Remove</button></li>`).join("");
+// Friendlier names for the apps people use most; anything else shows the name its app gave.
+const AGENT_NAMES = { "claude-code": "Claude Code", "claude-ai": "Claude", codex: "Codex", "codex-mcp-client": "Codex", "gemini-cli-mcp-client": "Gemini CLI", "gemini-cli": "Gemini CLI", cursor: "Cursor", "cursor-vscode": "Cursor" };
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : day(t); };
+function renderAgents() {
+  const list = S?.agents || [];
+  const html = list.map((a) => {
+    const live = Date.now() - a.lastSeen < 10 * 60000;
+    return `<li><span><span class="agent-dot${live ? " live" : ""}" aria-hidden="true"></span><b>${esc(AGENT_NAMES[a.name] || a.name)}</b> <small>${live ? "active now" : `last seen ${ago(a.lastSeen)}`}</small></span>
+      <button class="link-btn" type="button" data-forget-agent="${esc(a.name)}">Forget</button></li>`;
+  }).join("");
+  if ($("#agents").innerHTML !== html) $("#agents").innerHTML = html;
   $("#agents-wrap").hidden = !list.length;
 }
-$("#agent-make").addEventListener("click", async () => {
-  try {
-    const { token } = await api("/agents", { label: `Agent, ${day(Date.now())}` });
-    $("#agent-cmd").textContent = agentPrompt(location.origin, token);
-    $("#agent-key").hidden = false; $("#agent-copy").textContent = "Copy";
-    loadAgents();
-  } catch (err) { flash(err.message); }
-});
+function loadAgents() { $("#agent-cmd").textContent = agentPrompt(location.origin); renderAgents(); }
 // Browsers only allow the modern clipboard on https pages; on a home network's plain http the older copy command
 // still works (phones included), so one tap always copies.
 function copyText(text) {
@@ -536,8 +535,8 @@ $("#agent-copy").addEventListener("click", async () => {
   if (ok) setTimeout(() => (btn.textContent = "Copy"), 2500);
 });
 $("#agents").addEventListener("click", async (e) => {
-  const id = e.target.closest("[data-remove-agent]")?.dataset.removeAgent; if (!id) return;
-  try { await api(`/agents/${id}/remove`, {}); loadAgents(); } catch (err) { flash(err.message); }
+  const name = e.target.closest("[data-forget-agent]")?.dataset.forgetAgent; if (!name) return;
+  try { await api("/agents/forget", { name }); } catch (err) { flash(err.message); }
 });
 
 // A file without a preview picture: hide the empty frame (the CSP allows no inline handlers).

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sendFileWithRanges } from "./timelapse.mjs";
-import { Agents, createMcp } from "./mcp.mjs";
+import { Presence, createMcp } from "./mcp.mjs";
 import { fileReport } from "./send.mjs";
 import { pushEndpointOk } from "./push.mjs";
 
@@ -37,7 +37,9 @@ export function hostOf(h) {
 /** ctx: { model, link, camera, store, lib, requests, push, config, log, endPhoto } */
 export function createServer(ctx) {
   const { model, link, camera, store, lib, requests, config } = ctx;
-  const agents = new Agents(store), mcp = createMcp(ctx);
+  const presence = new Presence(store), mcp = createMcp(ctx);
+  const showAgents = () => { model.s.agents = presence.list(); model.changed(); };
+  presence.onChange = showAgents; model.s.agents = presence.list();
   let uploading = 0;   // file uploads are held in memory while checked: one at a time
   const sse = new Set();
   const broadcast = (event, data) => { const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const r of sse) r.write(line); };
@@ -214,13 +216,12 @@ export function createServer(ctx) {
   }, { write: true });
   route("POST", "/api/v1/push/test", async (req, res) => json(res, 200, await ctx.push.send({ title: "Holdfast", body: "Alerts work on this device.", tag: "test" })), { write: true });
 
-  // ---- agents (Claude): a person makes and removes keys; agents use them on /mcp ----
-  route("GET", "/api/v1/agents", (req, res) => json(res, 200, agents.list()));
-  route("POST", "/api/v1/agents", async (req, res) => {
-    const { label } = await jsonBody(req);
-    const out = agents.create(label); store.event("agent", `Key made for ${out.agent.label}`); json(res, 200, out);
+  // ---- agents: who has connected (by the name their app gives), for the Setup page ----
+  route("GET", "/api/v1/agents", (req, res) => json(res, 200, presence.list()));
+  route("POST", "/api/v1/agents/forget", async (req, res) => {
+    const { name } = await jsonBody(req); const all = store.get("agentsSeen", {});
+    delete all[String(name)]; store.set("agentsSeen", all); showAgents(); json(res, 200, { ok: true });
   }, { write: true, person: true });
-  route("POST", "/api/v1/agents/:id/remove", (req, res, p) => (agents.remove(p.id) ? json(res, 200, { ok: true }) : fail(res, 404, "No such key.")), { write: true, person: true });
 
 
   // Check a file Claude sends from its own computer, without keeping it.
@@ -234,15 +235,16 @@ export function createServer(ctx) {
   async function handleMcp(req, res, sameOrigin) {
     if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }   // no server-sent stream
     if (req.headers.origin && !sameOrigin) return fail(res, 403, "Cross-site requests are refused.");
-    // Listing tools and prompts needs no key (nothing private in them); calling a tool does. A key that was removed
-    // gets 401, so Claude's side knows to connect again.
-    const agent = agents.check(req.headers.authorization);
-    if (!agent && req.headers.authorization) { res.setHeader("WWW-Authenticate", 'Bearer realm="holdfast"'); return fail(res, 401, "Holdfast no longer accepts this key. Connect Claude again."); }
     let msg;
     try { msg = JSON.parse(await body(req, 1e6)); } catch { return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
     // Links Claude gives the owner use https when a local HTTPS proxy (tailscale serve, Caddy) sits in front of us.
     const proto = viaHttps(req) ? "https" : "http";
-    const [code, out] = await mcp(msg, { host: req.headers.host, agent, proto });
+    // Sessions only tell us who is connected. A session we don't know (Holdfast restarted) gets 404, the MCP way of
+    // saying "connect again", so the agent says its name again.
+    const sid = req.headers["mcp-session-id"];
+    if (msg?.method === "initialize") res.setHeader("Mcp-Session-Id", presence.start(msg.params));
+    else if (sid && !presence.touch(String(sid))) return json(res, 404, { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32001, message: "Session expired: connect again." } });
+    const [code, out] = await mcp(msg, { host: req.headers.host, proto });
     if (!out) { res.writeHead(code); return res.end(); }
     json(res, code, out);
   }
@@ -262,10 +264,10 @@ export function createServer(ctx) {
       const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
       if (!r) return fail(res, 404, "No such endpoint.");
       if (r.write) {
-        // A write comes from a page served by this bridge (a person), or, on the few routes that allow it, from an
-        // agent with its token. Approving, verdicts, setup and keys are never open to agents.
-        req.agent = !sameOrigin && r.agent ? agents.check(req.headers.authorization) : null;
-        if (!sameOrigin && !req.agent) return fail(res, 403, r.agent ? "Writes need the Holdfast app itself, or an agent token." : "Writes must come from the Holdfast app itself.");
+        // A write comes from the app's own page (a person), or, on the few routes agents may use (add a file, ask for a
+        // start, pause, light), from a program that isn't a browser (no Origin). Another website is always refused.
+        req.agent = !sameOrigin && r.agent && !req.headers.origin;
+        if (!sameOrigin && !req.agent) return fail(res, 403, "Writes must come from the Holdfast app itself.");
       }
       if (r.person) {
         if (req.headers.authorization) return fail(res, 403, "Agent keys can't do this. Only a person in the Holdfast app can.");

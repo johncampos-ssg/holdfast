@@ -12,9 +12,8 @@ come from the `holdfast` MCP server.
 
 ## Connecting (first time)
 
-If a tool says you aren't connected, ask the owner to open Holdfast's **Setup** page, press **Make my prompt** in step 2,
-and paste the prompt to you. Call `connect_holdfast` with the address and key in it. If a key is removed in the app,
-connect the same way with a new prompt.
+If a tool says you aren't connected, ask the owner to open Holdfast's **Setup** page, copy the prompt in step 2 and
+paste it to you. Call `connect_holdfast` with the address in it.
 
 ## The rules that matter
 

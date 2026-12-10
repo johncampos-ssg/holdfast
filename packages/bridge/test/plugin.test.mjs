@@ -52,15 +52,13 @@ test("before connecting, Claude has only connect_holdfast and a plain way forwar
   assert.match(r.content[0].text, /isn't connected/);
 });
 
-test("connecting: the address and key from the Setup page's prompt; a wrong key is explained", async () => {
-  assert.equal((await call("connect_holdfast", { address: "example.invalid:1", key: "hf_" + "x".repeat(30) })).isError, true, "a wrong address is explained");
-  const { token } = await (await app("/api/v1/agents", { label: "Agent" })).json();
-  const wrong = await call("connect_holdfast", { address: `127.0.0.1:${port}`, key: "hf_" + "y".repeat(40) });
-  assert.match(wrong.content[0].text, /doesn't accept that key/);
-  const done = await call("connect_holdfast", { address: `127.0.0.1:${port}`, key: token });
+test("connecting: just the address from the Setup page's prompt; Claude Code shows up by name", async () => {
+  assert.equal((await call("connect_holdfast", { address: "example.invalid:1" })).isError, true, "a wrong address is explained");
+  const done = await call("connect_holdfast", { address: `127.0.0.1:${port}` });
   assert.match(done.content[0].text, /Connected to Holdfast/);
   assert.ok(notes.some((m) => m.method === "notifications/tools/list_changed"));
-  assert.equal((fs.statSync(conf).mode & 0o777).toString(8), "600", "the saved key is private to this user");
+  assert.equal((fs.statSync(conf).mode & 0o777).toString(8), "600");
+  assert.equal((await get("/api/v1/state")).agents[0].name, "test", "the name Claude Code gave in initialize");
 });
 
 test("connected: the tools and shortcuts come through, and a file goes from Claude's computer", async () => {
@@ -77,11 +75,6 @@ test("connected: the tools and shortcuts come through, and a file goes from Clau
   assert.equal((await get("/api/v1/files"))[0].name, "from-claude.pp1");
 });
 
-test("a key removed in the app: Claude says so and knows how to reconnect", async () => {
-  const [a] = await get("/api/v1/agents");
-  assert.equal((await app(`/api/v1/agents/${a.id}/remove`)).status, 200);
-  const r = await call("get_status");
-  assert.equal(r.isError, true);
-  assert.match(r.content[0].text, /connect_holdfast to connect again/);
-  assert.equal(JSON.parse(fs.readFileSync(conf, "utf8")).key, null, "the dead key is forgotten");
+test("still connected after the app forgets it: the plugin says hello again", async () => {
+  assert.match((await call("get_status")).content[0].text, /Idle/);
 });

@@ -66,28 +66,33 @@ export function badArgs(schema, args) {
   return null;
 }
 
-/** Agent tokens: random, shown once, stored as a SHA-256 hash. */
-export class Agents {
-  constructor(store) { this.store = store; }
-  all() { return this.store.get("agents", []); }
-  list() { return this.all().map(({ hash, ...a }) => a); }
-  create(label) {
-    const token = `hf_${crypto.randomBytes(32).toString("base64url")}`;
-    const a = { id: crypto.randomUUID(), label: String(label || "Claude").slice(0, 40), createdAt: Date.now(), lastUsed: null, hash: crypto.createHash("sha256").update(token).digest("hex") };
-    this.store.set("agents", [...this.all(), a]);
-    return { token, agent: (({ hash, ...x }) => x)(a) };
+/**
+ * Which agents are connected. No keys: every MCP app says its own name when it connects (clientInfo in
+ * "initialize"), and Holdfast gives that connection a session id (the Mcp-Session-Id header). The Setup page lists
+ * them: "Claude Code, active now" or "last seen 2 h ago".
+ */
+export class Presence {
+  constructor(store) { this.store = store; this.sessions = new Map(); this.onChange = null; }
+  /** A new connection: remember its name; returns the session id to send back. */
+  start(params) {
+    const c = params?.clientInfo || {};
+    const name = String(c.title || c.name || "An agent").replace(/[^\w .()'+-]/g, "").slice(0, 60) || "An agent";
+    const id = crypto.randomUUID();
+    if (this.sessions.size >= 200) this.sessions.delete(this.sessions.keys().next().value);
+    this.sessions.set(id, { name, version: String(c.version || "").slice(0, 20) });
+    this.seen(this.sessions.get(id), true);
+    return id;
   }
-  remove(id) { const all = this.all(); const left = all.filter((a) => a.id !== id); this.store.set("agents", left); return left.length < all.length; }
-  /** The agent a bearer header belongs to, or null. Compares hashes in constant time. */
-  check(header) {
-    const m = /^Bearer\s+(hf_[A-Za-z0-9_-]{20,100})$/.exec(header || "");
-    if (!m) return null;
-    const h = crypto.createHash("sha256").update(m[1]).digest();
-    const all = this.all();
-    const a = all.find((x) => crypto.timingSafeEqual(Buffer.from(x.hash, "hex"), h));
-    if (a && (!a.lastUsed || Date.now() - a.lastUsed > 60000)) { a.lastUsed = Date.now(); this.store.set("agents", all); }
-    return a ?? null;
+  /** A request in a known session: still here. False if the session is unknown (after a restart: reconnect). */
+  touch(id) { const s = this.sessions.get(id); if (!s) return false; this.seen(s); return true; }
+  seen({ name, version }, force = false) {
+    const all = this.store.get("agentsSeen", {}), prev = all[name];
+    if (!force && prev && Date.now() - prev.lastSeen < 30000) return;   // write at most every 30 s per agent
+    all[name] = { name, version, firstSeen: prev?.firstSeen ?? Date.now(), lastSeen: Date.now() };
+    this.store.set("agentsSeen", all);
+    this.onChange?.();
   }
+  list() { return Object.values(this.store.get("agentsSeen", {})).sort((a, b) => b.lastSeen - a.lastSeen); }
 }
 
 export function createMcp(ctx) {
@@ -206,7 +211,7 @@ export function createMcp(ctx) {
   };
 
   /** Handle one POST /mcp body (already parsed). Returns [status, body|null]. */
-  return async function handle(msg, { host, agent, proto }) {
+  return async function handle(msg, { host, proto }) {
     const reply = (result) => [200, { jsonrpc: "2.0", id: msg.id, result }];
     const error = (code, message) => [200, { jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } }];
     if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return error(-32600, "Invalid request");
@@ -228,11 +233,10 @@ export function createMcp(ctx) {
       case "tools/call": {
         const name = msg.params?.name, fn = handlers[name];
         if (!fn) return error(-32602, `Unknown tool: ${name}`);
-        if (!agent) return reply(refuse("This agent isn't connected to Holdfast yet. Ask the owner for the prompt in step 2 of Holdfast's Setup page: it has the key."));
         const args = msg.params?.arguments ?? {};
         const bad = badArgs(TOOLS.find((t) => t.name === name).inputSchema, args);
         if (bad) return reply(refuse(`${name}: ${bad}`));
-        try { return reply(await fn(args, { host, agent, proto })); }
+        try { return reply(await fn(args, { host, proto })); }
         catch (e) { return reply(refuse(e.message)); }
       }
       default: return error(-32601, `Method not found: ${msg.method}`);

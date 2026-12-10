@@ -56,7 +56,7 @@ one. There is nothing to install: Holdfast has no dependencies.
 
 4. Open `http://<that address>:7100` on your phone or computer. Setup has two steps:
    1. **Enter your printer's IP address** and press **Connect**.
-   2. **Send the prompt to your favorite agent** (Claude, ChatGPT, Gemini). Press **Make my prompt**, copy it, and
+   2. **Send the prompt to your favorite agent** (Claude, ChatGPT, Gemini). Press **Copy**, and
       paste it into your agent's app on your computer. It connects itself, then you can just ask it how your print is
       going.
 
@@ -99,14 +99,14 @@ printer  <-- one connection -->  bridge  <-- your private network -->  phone / d
 
 ## Agents (Claude, ChatGPT, Gemini)
 
-Step 2 of Setup gives you one prompt for any agent that can use MCP tools. It holds Holdfast's address and a key, and
-tells the agent how to add Holdfast as an MCP server (Streamable HTTP at `/mcp`). Agents talk to Holdfast, never to the
+Step 2 of Setup gives you one prompt for any agent that can use MCP tools. It holds Holdfast's address and tells the
+agent how to add Holdfast as an MCP server (Streamable HTTP at `/mcp`). There's no key to copy: each agent's app says
+its own name when it connects, and the Setup page lists it ("Claude Code, active now"). Agents talk to Holdfast, never to the
 printer, so the app and your agent work at the same time.
 
 Agents can check the printer, take camera photos, read past prints, check and add files, switch the light and pause.
 They can only *ask* to start a print; the request appears in the app, and nothing starts until you tick the checklist
-and hold Start. Agent keys are refused on approving, "Did it stick?", setup and keys. Remove an agent's key on the
-Setup page at any time.
+and hold Start. Approving, "Did it stick?" and setup come only from the app's own page, never from an agent.
 
 Use your agent's app on your computer (Claude Code, Codex, Gemini CLI or a desktop app with MCP); a chat in a web
 browser can't reach your home network.

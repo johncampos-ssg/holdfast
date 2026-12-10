@@ -29,25 +29,22 @@ let cookie = "";
 const asPerson = (go) => go();   // actions from the app's own page
 const app = (p, b) => asPerson(() => fetch(base + p, { method: "POST", headers: { Origin: base, ...(cookie && { Cookie: cookie }), "Content-Type": "application/json" }, body: JSON.stringify(b ?? {}) }));
 async function until(fn, ms = 10000, what = "condition") { const t0 = Date.now(); for (;;) { let v; try { v = await fn(); } catch {} if (v) return v; if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}\n${logs}`); await sleep(100); } }
-let token, keyId, n = 0;
-const rpc = async (method, params, { auth = token, origin } = {}) => {
-  const r = await fetch(`${base}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(auth && { Authorization: `Bearer ${auth}` }), ...(origin && { Origin: origin }) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params }) });
-  return { status: r.status, body: await r.json().catch(() => null) };
+let sid = null, n = 0;
+const rpc = async (method, params, { origin, session = sid } = {}) => {
+  const r = await fetch(`${base}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(session && { "Mcp-Session-Id": session }), ...(origin && { Origin: origin }) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params }) });
+  return { status: r.status, body: await r.json().catch(() => null), sid: r.headers.get("mcp-session-id") };
 };
 const call = async (name, args = {}) => (await rpc("tools/call", { name, arguments: args })).body.result;
 
-test("a person makes a key in the app; without it, no tool runs", async () => {
+test("an agent connects with just the address, and the app shows it by name", async () => {
   await until(async () => (await get("/api/v1/health")).connection === "online", 15000, "online");
-  assert.equal((await rpc("tools/list", {}, { auth: null })).body.result.tools.length, 13, "listing needs no key");
-  const noKey = (await rpc("tools/call", { name: "set_light", arguments: { on: true } }, { auth: null })).body.result;
-  assert.equal(noKey.isError, true);
-  assert.equal(fake.printer.published.filter((x) => x.type === "light" && x.action === "control").length, 0, "nothing reached the printer");
-  assert.equal((await rpc("tools/list", {}, { auth: "hf_not-a-real-key-at-all-000000" })).status, 401, "a wrong key is told to reconnect");
-  assert.equal((await fetch(`${base}/api/v1/agents`, { method: "POST", body: "{}" })).status, 403, "only the app can make keys");
-  const made = await (await app("/api/v1/agents", { label: "Claude test" })).json();
-  token = made.token; keyId = made.agent.id;
-  assert.match(token, /^hf_/);
-  assert.equal(JSON.stringify(await get("/api/v1/agents")).includes(token), false, "the key is shown once, never listed");
+  const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "2.1" } });
+  sid = init.sid;
+  assert.ok(sid, "a session id comes back");
+  const agents = (await get("/api/v1/state")).agents;
+  assert.equal(agents[0].name, "claude-code");
+  assert.ok(Date.now() - agents[0].lastSeen < 5000, "seen just now");
+  assert.equal((await rpc("tools/list", {}, { session: "not-a-session" })).status, 404, "an unknown session is told to connect again");
 });
 
 test("initialize, and the tool list has no way to approve, delete or move anything", async () => {
@@ -81,17 +78,16 @@ test("an agent can add a file and ask, but only a person can start", async () =>
   const id = asked.structuredContent.request_id;
   assert.match(asked.structuredContent.approveAt, /\?request=/);
   assert.equal((await get("/api/v1/state")).requests[0].by, "agent", "the app shows Claude's request");
-  // The agent's key is refused on approve, with or without a forged checklist.
-  const approve = await fetch(`${base}/api/v1/requests/${id}/approve`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ ticked: [true, true, true, true] }) });
+  // Approving comes only from the app's own page, never from an agent's connection.
+  const approve = await fetch(`${base}/api/v1/requests/${id}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticked: [true, true, true, true] }) });
   assert.equal(approve.status, 403);
   assert.equal((await call("get_request", { request_id: id })).structuredContent.status, "pending");
   assert.equal(fake.printer.published.filter((x) => x.type === "print" && x.action === "start").length, 0, "nothing started");
   assert.equal((await call("pause_print")).isError, true, "nothing to pause while idle");
 });
 
-test("keys can be removed, and browsers from other sites are refused", async () => {
+test("other websites are refused, and the app can forget an agent", async () => {
   assert.equal((await rpc("tools/list", {}, { origin: "http://evil.example" })).status, 403);
-  assert.equal((await app(`/api/v1/agents/${keyId}/remove`)).status, 200);
-  assert.equal((await rpc("tools/list")).status, 401);
-  assert.doesNotMatch(logs, /hf_[A-Za-z0-9_-]{20}/, "keys never reach the log");
+  assert.equal((await app("/api/v1/agents/forget", { name: "claude-code" })).status, 200);
+  assert.equal((await get("/api/v1/state")).agents.some((a) => a.name === "claude-code"), false);
 });

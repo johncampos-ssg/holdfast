@@ -108,12 +108,11 @@ test("DNS rebinding: a website's own name pointed at the bridge is refused", asy
   assert.equal((await req("/api/v1/state", { headers: { Host: `127.0.0.1:${port}` } })).status, 200);
 });
 
-test("agent keys can't do a person's actions, and other websites can't either", async () => {
+test("a person's actions come only from the app's page, never from an agent or another website", async () => {
   const h = { Host: `127.0.0.1:${port}`, "Content-Type": "application/json" };
-  assert.equal((await req("/api/v1/verdict", { method: "POST", headers: h, body: JSON.stringify({ verdict: "held" }) })).status, 403, "no Origin: refused");
+  assert.equal((await req("/api/v1/verdict", { method: "POST", headers: h, body: JSON.stringify({ verdict: "held" }) })).status, 403, "no Origin (an agent): refused");
   assert.equal((await req("/api/v1/verdict", { method: "POST", headers: { ...h, Origin: "http://evil.example" }, body: JSON.stringify({ verdict: "held" }) })).status, 403);
-  assert.equal((await req("/api/v1/agents", { method: "POST", headers: { ...h, Origin: base, Authorization: "Bearer hf_xxxxxxxxxxxxxxxxxxxxxxxx" }, body: "{}" })).status, 403, "a bearer key never makes keys");
-  assert.equal((await req("/api/v1/agents", { method: "POST", headers: { ...h, Origin: base }, body: "{}" })).status, 200, "the app itself can");
+  assert.equal((await req("/api/v1/print/pause", { method: "POST", headers: { ...h, Origin: "http://evil.example" }, body: "{}" })).status, 403, "other websites can't even pause");
 });
 
 test("no path tricks: encoded slashes and bad encodings get nothing", async () => {

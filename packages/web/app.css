@@ -315,7 +315,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .agent-names svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
 .brand-claude svg { fill: #d97757; }
-#agent-make { margin-top: 14px; }
+.agent-key { margin-top: 14px; }
+.agent-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--line); margin-right: 8px; transform: translateY(-1px); }
+.agent-dot.live { background: var(--held); }
 .agent-key .btn { margin-top: 8px; }
 .agents-h { font-size: 15px; font-weight: 600; margin-top: 32px; }
 .agents { list-style: none; padding: 0; margin-top: 8px; max-width: 760px; }
