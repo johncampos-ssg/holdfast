@@ -11,6 +11,9 @@ import {
 const REQUEST_TTL = 10 * 60000;
 
 /** What a person needs to know about a file before printing it. */
+// Bump when the checks change, so reports saved by an older version are made again (see Library.report).
+export const REPORT_VERSION = 2;
+
 export function fileReport(buf, name) {
   const { size, md5 } = checkPp1Bytes(buf);
   const paras = layerSettings(buf) || [];
@@ -25,7 +28,7 @@ export function fileReport(buf, name) {
   const mach = machineOf(buf);
   const layerMm = Number(paras[1]?.layer_minheight ?? paras[0]?.layer_thickness) || null;
   return {
-    name, size, md5,
+    v: REPORT_VERSION, name, size, md5,
     layers: paras.length || info?.model_layers_count || null,
     layerMm,
     heightMm: layerMm && paras.length ? +(layerMm * paras.length).toFixed(2) : null,
@@ -87,10 +90,21 @@ export class Library {
       return m ? mp : null;
     } catch { return null; }
   }
-  list() {
-    return this.store.uploads().map((u) => ({ name: u.name, size: u.size, md5: u.md5, at: u.at, onPrinter: !!u.good, report: JSON.parse(u.report || "null"), local: !!u.local_path && fs.existsSync(u.local_path) }));
+  /** A saved file's report, checked again if it was made by an older version of the checks. */
+  report(u) {
+    let r = JSON.parse(u.report || "null");
+    if (r && r.v !== REPORT_VERSION && u.local_path && fs.existsSync(u.local_path)) {
+      try {
+        r = fileReport(fs.readFileSync(u.local_path), u.name);
+        this.store.saveUpload({ name: u.name, size: u.size, md5: u.md5, at: u.at, good: !!u.good, report: r, localPath: u.local_path });
+      } catch {}
+    }
+    return r;
   }
-  get(name) { const u = this.store.upload(name); return u && { ...u, report: JSON.parse(u.report || "null") }; }
+  list() {
+    return this.store.uploads().map((u) => ({ name: u.name, size: u.size, md5: u.md5, at: u.at, onPrinter: !!u.good, report: this.report(u), local: !!u.local_path && fs.existsSync(u.local_path) }));
+  }
+  get(name) { const u = this.store.upload(name); return u && { ...u, report: this.report(u) }; }
   preview(name) { try { return this.store.upload(name) ? previewPng(fs.readFileSync(this.filePath(name))) : null; } catch { return null; } }
   /** The 3D model for a file name (library file, or the running job's file if we have it). */
   modelFor(name) {

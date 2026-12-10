@@ -123,7 +123,7 @@ export function createMcp(ctx) {
       const st = {
         demo: !!s.demo, connection: c.state, phase: s.phase, resinF: F(s.temps.resin), light: s.printer.light === 1,
         job: running ? { file: j.file, layer: j.layer, total: j.total, progress: j.progress, minutesLeft: j.remainMin ?? null, peel: j.peel ?? null, problem: j.problem ?? null } : null,
-        lastPrint: lp ? { id: lp.id, file: lp.file, ended: lp.how, at: new Date(lp.at).toISOString(), endPhoto: !!lp.photo, verdict: lp.verdict ?? null } : null,
+        lastPrint: lp ? { id: lp.id, file: lp.file, ended: lp.how, at: new Date(lp.at).toISOString(), endPhoto: !!lp.photo } : null,
         vatLock: s.vatLock?.on ? s.vatLock.reason : null,
         waitingForOwner: (s.requests || []).map((r) => ({ id: r.id, file: r.file })),
         alerts: (s.alerts || []).slice(0, 3).map((a) => ({ at: new Date(a.at).toISOString(), text: a.text })),
@@ -132,7 +132,7 @@ export function createMcp(ctx) {
       if (c.state !== "online") t = `Holdfast isn't connected to the printer (${c.state}${c.detail ? `: ${c.detail}` : ""}).`;
       else if (running) t = `${s.phase === "paused" ? "Paused" : "Printing"} ${j.file}: layer ${j.layer ?? 0}${j.total ? ` of ${j.total} (${j.progress ?? 0}%)` : ""}${j.remainMin != null ? `, about ${Math.round(j.remainMin)} min left` : ""}.`;
       else if (s.phase === "finished") t = `${lp?.file ?? "The print"} finished. Look at the end photo (get_print_report) and tell the owner what you see on the plate.`;
-      else t = `Idle.${lp ? ` Last print: ${lp.file} (${lp.verdict ?? lp.how}).` : ""}`;
+      else t = `Idle.${lp ? ` Last print: ${lp.file} (${lp.how}).` : ""}`;
       if (st.resinF != null) t += ` Resin ${st.resinF} °F.`;
       if (st.vatLock) t += ` Vat lock on: ${st.vatLock}`;
       if (st.waitingForOwner.length) t += ` Waiting for the owner to approve: ${st.waitingForOwner.map((r) => r.file).join(", ")}.`;
@@ -167,17 +167,17 @@ export function createMcp(ctx) {
       return text(`Added and checked. ${reportText(r)} It isn't on the printer yet; it is sent when the owner approves a start.`, r);
     },
     list_prints({ limit = 10 }) {
-      const prints = store.prints(Math.min(50, limit)).map((p) => ({ id: p.id, file: p.file, started: new Date(p.started_at).toISOString(), ended: p.end_state, verdict: p.verdict, layers: p.total_layers }));
-      return text(prints.length ? prints.map((p) => `#${p.id} ${p.file}: ${p.ended ?? "running"}${p.verdict ? `, owner says ${p.verdict}` : ""}`).join("; ") : "No prints yet.", { prints });
+      const prints = store.prints(Math.min(50, limit)).map((p) => ({ id: p.id, file: p.file, started: new Date(p.started_at).toISOString(), ended: p.end_state, layers: p.total_layers }));
+      return text(prints.length ? prints.map((p) => `#${p.id} ${p.file}: ${p.ended ?? "running"}`).join("; ") : "No prints yet.", { prints });
     },
     get_print_report({ print_id }) {
       const p = store.print(Number(print_id));
       if (!p) return refuse(`No print #${print_id}.`);
       const ls = store.layers(p.id), normal = ls.slice(10).map((l) => Math.abs(l.peel ?? 0)).filter(Boolean).sort((a, b) => a - b);
       const temps = ls.map((l) => l.resin_c).filter((x) => x != null);
-      const st = { id: p.id, file: p.file, ended: p.end_state, verdict: p.verdict, layers: `${p.last_layer ?? "?"} of ${p.total_layers ?? "?"}`, settings: JSON.parse(p.settings || "null"),
+      const st = { id: p.id, file: p.file, ended: p.end_state, layers: `${p.last_layer ?? "?"} of ${p.total_layers ?? "?"}`, settings: JSON.parse(p.settings || "null"),
         peel: normal.length ? { median: normal[normal.length >> 1], max: normal[normal.length - 1] } : null, resinF: temps.length ? { min: F(Math.min(...temps)), max: F(Math.max(...temps)) } : null };
-      const content = [{ type: "text", text: `${demo()}#${p.id} ${p.file}: ${p.end_state ?? "running"}, ${st.layers} layers${p.verdict ? `, owner says ${p.verdict}` : p.end_state === "finished" ? ", not checked by the owner yet" : ""}.${st.peel ? ` Peel median ${st.peel.median}, max ${st.peel.max}.` : ""}${st.resinF ? ` Resin ${st.resinF.min}–${st.resinF.max} °F.` : ""}` }];
+      const content = [{ type: "text", text: `${demo()}#${p.id} ${p.file}: ${p.end_state ?? "running"}, ${st.layers} layers.${st.peel ? ` Peel median ${st.peel.median}, max ${st.peel.max}.` : ""}${st.resinF ? ` Resin ${st.resinF.min}–${st.resinF.max} °F.` : ""}` }];
       const photo = p.photo && path.join(config.dataDir, "photos", path.basename(p.photo));
       if (photo && fs.existsSync(photo)) content.push({ type: "image", data: fs.readFileSync(photo).toString("base64"), mimeType: "image/jpeg" });
       return { content, structuredContent: st };

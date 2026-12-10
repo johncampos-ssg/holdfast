@@ -10,6 +10,7 @@ const fmtMin = (m) => { if (m == null || isNaN(m)) return "–"; m = Math.max(0,
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const day = (t) => new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
 const mb = (b) => (b == null ? "–" : b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(1)} MB`);
+const ml = (v) => `${Number(v) >= 10 ? Math.round(Number(v)) : Number(v).toFixed(1)} mL`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 async function api(path, body, { method } = {}) {
@@ -354,7 +355,7 @@ async function loadLibrary() {
   const busy = ["starting", "printing", "paused"].includes(S?.phase);
   $("#library").innerHTML = files.map((f) => {
     const r = f.report || {};
-    const facts = [r.layers && `${r.layers} layers`, r.heightMm && `${r.heightMm} mm tall`, r.resinMl && `${r.resinMl} mL resin`, r.estimateMin && `about ${fmtMin(r.estimateMin)}`].filter(Boolean).join(", ");
+    const facts = [r.layers && `${r.layers} layers`, r.heightMm && `${r.heightMm} mm tall`, r.resinMl && `${ml(r.resinMl)} resin`, r.estimateMin && `about ${fmtMin(r.estimateMin)}`].filter(Boolean).join(", ");
     return `<li class="lib-item">
       <img class="lib-thumb" src="/api/v1/files/${encodeURIComponent(f.name)}/preview.png" alt="" loading="lazy">
       <div><p class="lib-name">${esc(f.name)}</p><p class="lib-meta">${esc(facts || mb(f.size))}${f.onPrinter ? ". On the printer." : ""}</p>
@@ -403,7 +404,7 @@ function openApproval(req) {
   $("#ap-preview").src = `/api/v1/files/${encodeURIComponent(file)}/preview.png`;
   const row = (k, v) => (v == null ? "" : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
   $("#ap-report").innerHTML = [row("Layers", r.layers), row("Height", r.heightMm && `${r.heightMm} mm`), row("Bottom", r.bottomLayers != null && `${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s${r.transitionLayers ? `, then ${r.transitionLayers} stepping down` : ""}`),
-    row("Exposure", r.exposureS != null && `${r.exposureS} s`), row("Resin", r.resinMl && `${r.resinMl} mL`), row("Time", r.estimateMin && `about ${fmtMin(r.estimateMin)}`)].join("");
+    row("Exposure", r.exposureS != null && `${r.exposureS} s`), row("Resin", r.resinMl && ml(r.resinMl)), row("Time", r.estimateMin && `about ${fmtMin(r.estimateMin)}`)].join("");
   $("#ap-warnings").innerHTML = d.warnings.map((w) => `<li class="${/Weak/.test(w) ? "bad" : ""}">${esc(w)}</li>`).join("");
   const cl = $("#ap-checklist"); cl.innerHTML = "<legend>Before you start</legend>" + d.checklist.map((c, i) => `<label><input type="checkbox" data-i="${i}"> ${esc(c)}</label>`).join("");
   $("#ap-typed-wrap").hidden = !d.needsTypedName; $("#ap-typed").value = "";

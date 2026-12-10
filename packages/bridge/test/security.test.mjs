@@ -15,7 +15,7 @@ import { openStore } from "../src/store.mjs";
 import { Model } from "../src/model.mjs";
 import { badArgs, TOOLS } from "../src/mcp.mjs";
 import { readEntry, makeZip, bottomCheck, buildModel } from "../../protocol/src/index.mjs";
-import { fileReport } from "../src/send.mjs";
+import { fileReport, Library } from "../src/send.mjs";
 import { safePp1 } from "../../fake-printer/src/index.mjs";
 
 const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/main.mjs");
@@ -71,6 +71,18 @@ test("the file report reads a stepped-down ramp as transition layers, not as the
   assert.equal(r.transitionLayers, 8);
   assert.equal(r.exposureS, 2);
   assert.equal(r.bottomOk, true);
+});
+
+test("a report saved by an older version of the checks is made again", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holdfast-lib-"));
+  const store = openStore(dir), lib = new Library(dir, store, null);
+  const buf = safePp1({ ramp: 8, normal: 2 }), p = path.join(dir, "files", "old.pp1");
+  fs.writeFileSync(p, buf);
+  store.saveUpload({ name: "old.pp1", size: buf.length, md5: "x", at: 1, good: false, report: { bottomLayers: 13, exposureS: 7.6 }, localPath: p });
+  const r = lib.get("old.pp1").report;
+  assert.equal(r.exposureS, 2);
+  assert.equal(r.transitionLayers, 8);
+  store.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("tool arguments are checked against the schema", () => {
