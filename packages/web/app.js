@@ -25,10 +25,10 @@ let peel = [], tempHistory = [];
 let scene = null, sceneModelFor = null, view = "3d";
 
 // ---------------- routing ----------------
-const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/setup": "setup" };
+const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/health": "health", "/setup": "setup" };
 function show(tab, push = true) {
   if (push) window.scrollTo(0, 0);   // a new page starts at its top
-  for (const v of ["now", "send", "prints", "setup"]) $(`#view-${v}`).hidden = v !== tab;
+  for (const v of ["now", "send", "prints", "health", "setup"]) $(`#view-${v}`).hidden = v !== tab;
   for (const a of $$(".tabs a")) a.toggleAttribute("aria-current", a.dataset.tab === tab), a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : 0;
   if (push) history.pushState(null, "", Object.keys(TABS).find((k) => TABS[k] === tab));
   if (tab === "send") loadLibrary();
@@ -36,7 +36,7 @@ function show(tab, push = true) {
   if (tab === "setup") openSetup();
   if (tab === "now") { requestAnimationFrame(() => { scene?.resize(); drawCharts(); }); setCamera(view === "cam"); } else setCamera(false);
 }
-for (const a of $$(".tabs a")) a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.tab); });
+for (const a of $$(".tabs a, [data-tab-link]")) a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.tab || a.dataset.tabLink); });
 addEventListener("popstate", () => show(TABS[location.pathname] || "now", false));
 
 // ---------------- live connection ----------------
@@ -250,40 +250,55 @@ function renderFacts() {
       <span class="sw-name">${name}</span><span class="sw-state">${value}</span>
       ${meter != null ? `<span class="meter" aria-hidden="true"><i data-w="${Math.max(0, Math.min(1, meter))}"></i></span>` : ""}
       ${what ? `<span class="sw-what">${what}</span>` : ""}</li>`;
-  const grp = (title, rows) => { const r = rows.join(""); return r.trim() ? `<li class="sw-group">${title}</li>${r}` : ""; };
+  // Three ledgers side by side; a group with nothing to show yet says so instead of vanishing.
+  const col = (title, rows) => `<div class="band-col"><h3>${title}</h3><ul class="switches ledger">${rows.join("") || `<li class="sw-wait">Shown once the printer reports it.</li>`}</ul></div>`;
   const sp = P.space, tl = S.timelapse, cam = S.camera, fw = P.firmware, tested = S.proven?.firmware || [];
+  const oldFw = fw && tested.length && !tested.includes(fw);
   const html = [
-    grp("Parts and wear", [
+    col("Parts and wear", [
       line("Parts", !parts.length ? null : missing.length ? `Missing: ${esc(missing.join(", "))}` : "All present",
-        missing.length ? "The printer doesn't detect it. Check it is seated properly." : "Build plate, vat, screen and peel sensor are detected.", { cls: missing.length ? "bad" : "" }),
+        missing.length ? "Not detected. Check it is seated properly." : "Plate, vat, screen and peel sensor.", { cls: missing.length ? "bad" : "" }),
       line("Vat film", P.film?.layers != null ? `${P.film.layers.toLocaleString()} layers` : null,
-        P.film?.times != null ? `${P.film.times} print${P.film.times === 1 ? "" : "s"} on this film, counted since the printer's film counter was last reset.` : ""),
+        P.film?.times != null ? `${P.film.times} print${P.film.times === 1 ? "" : "s"} since the printer's film counter was reset.` : ""),
       line("UV light", P.usage?.uv != null ? `${Number(P.usage.uv).toFixed(1)} hours` : null, "Total time the UV light has been on."),
-      line("Screen", P.usage?.screen != null ? `${P.usage.screen}` : null, "The printer's own screen counter. Anycubic doesn't say its unit."),
+      line("Screen", P.usage?.screen != null ? `${P.usage.screen}` : null, "The printer's own counter. Anycubic doesn't say its unit."),
     ]),
-    grp("Storage", [
+    col("Storage and software", [
       line("Storage", sp?.free != null ? `${mb(sp.free)} free <small>of ${mb(sp.total)}</small>` : null, "", { meter: sp?.total ? 1 - sp.free / sp.total : null }),
-      line("Printer's videos", P.videos ? `${P.videos.count} <small>${mb(P.videos.bytes)}</small>` : null, "Saved by the printer's own Time-lapse option. Delete old ones on its touchscreen."),
+      line("Printer's videos", P.videos ? `${P.videos.count} <small>${mb(P.videos.bytes)}</small>` : null, "From its own Time-lapse option. Delete old ones on its screen."),
+      line("Firmware", fw ? esc(fw) : null, oldFw ? `Holdfast was tested on ${esc(tested.join(", "))} only.` : "The version Holdfast is tested on.", { cls: oldFw ? "differs" : "" }),
     ]),
-    grp("Camera and network", [
+    col("Camera and network", [
       line("Camera", cam.available ? (cam.live ? (cam.viewers ? `Live <small>${cam.viewers} watching</small>` : "On <small>nobody watching</small>") : "Ready") : "Off", cam.available ? "" : esc(cam.detail)),
       line("Holdfast time-lapse", tl?.frames ? `Recording <small>${tl.frames} pictures</small>` : S.lastPrint?.timelapse ? "Ready" : "Next print",
-        tl?.frames ? "Holdfast's own, from the camera. Watch it under Replay when the print ends." : S.lastPrint?.timelapse ? "The last print's is under Replay." : "Holdfast makes one from the camera during every print."),
+        tl?.frames ? "From the camera. Watch it under Replay after the print." : S.lastPrint?.timelapse ? "The last print's is under Replay." : "Made from the camera during every print."),
       line("Wi-Fi", P.wifi ? `${P.wifi.word} <small>${P.wifi.percent}%</small>` : null, "", { meter: P.wifi ? P.wifi.percent / 100 : null }),
-      line("Firmware", fw ? esc(fw) : null, fw && tested.length && !tested.includes(fw) ? `Holdfast was tested on ${esc(tested.join(", "))} only.` : "The version Holdfast is tested on.",
-        { cls: fw && tested.length && !tested.includes(fw) ? "differs" : "" }),
     ]),
   ].join("");
+  const sum = `${missing.length ? `<span class="bad">Missing: ${esc(missing.join(", "))}</span>. ` : ""}What the printer reports about itself, asked again every 2 minutes.`;
+  if ($("#health-sum").innerHTML !== sum) $("#health-sum").innerHTML = sum;
+  // At a glance on Now: the four that change or need a person.
+  const cell = (k, v, cls = "") => (v == null ? "" : `<div class="${cls}"><dt>${k}</dt><dd>${v}</dd></div>`);
+  const glance = [
+    cell("Parts", !parts.length ? null : missing.length ? `Missing: ${esc(missing.join(", "))}` : "All present", missing.length ? "bad" : ""),
+    cell("Vat film", P.film?.layers != null ? `${P.film.layers.toLocaleString()} <small>layers</small>` : null),
+    cell("Storage", sp?.free != null ? `${mb(sp.free)} <small>free</small>` : null),
+    cell("Wi-Fi", P.wifi ? `${P.wifi.word} <small>${P.wifi.percent}%</small>` : null),
+  ].join("") || `<div><dt>Printer</dt><dd><small>Shown once the printer reports it.</small></dd></div>`;
+  if ($("#health-glance").innerHTML !== glance) $("#health-glance").innerHTML = glance;
   const stats = $("#stats");
   if (stats.dataset.html !== html) {
     stats.dataset.html = html;
-    stats.innerHTML = html || `<li class="sw-wait">Shown once the printer reports it.</li>`;
+    stats.innerHTML = html;
     for (const i of $$(".meter i", stats)) i.style.width = `${Number(i.dataset.w) * 100}%`;   // set here: the page allows no inline styles
   }
 }
 
 function drawCharts() { drawPeel($("#chart-peel"), peel); drawTemp($("#chart-temp"), tempHistory, toF); }
-let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
+// Charts redraw when their box changes size: the window, or the peel chart growing to fill its column.
+let rz; const redraw = () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); };
+addEventListener("resize", redraw);
+if ("ResizeObserver" in window) new ResizeObserver(redraw).observe($("#chart-peel"));
 
 // ---------------- the slab: 3D / camera ----------------
 // A blank picture: pointing the <img> at it really ends the camera stream (just removing src leaves some browsers,

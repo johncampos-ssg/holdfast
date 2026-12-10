@@ -17,4 +17,5 @@ models are refused.
 - Demo mode with a built-in pretend printer.
 - Connections: the printer and every connected agent in one place; any number of agents at once; connect another
   agent, change the printer or disconnect from there.
-- Health: parts, vat film, UV hours, storage, camera and Wi-Fi, read again from the printer every 2 minutes.
+- Health page: parts, vat film, UV hours, storage, camera and Wi-Fi, read again from the printer every 2 minutes;
+  the Now page shows four of them at a glance.

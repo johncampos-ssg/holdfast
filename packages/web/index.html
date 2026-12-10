@@ -29,6 +29,7 @@
     <a href="/" data-tab="now" aria-current="page">Now</a>
     <a href="/send" data-tab="send">Send</a>
     <a href="/prints" data-tab="prints">Prints</a>
+    <a href="/health" data-tab="health">Health</a>
   </nav>
   <button class="btn btn-pause" id="pause" type="button" disabled>Pause</button>
 </header>
@@ -85,42 +86,52 @@
       <button class="btn" id="vat-done" type="button" disabled>Vat checked</button>
     </section>
 
+    <!-- Two independent columns, balanced by length: the recipe and peel on the left, temperature and the
+         printer's options on the right. On phones they become one column: temperature first. -->
     <div class="panels">
-      <section class="panel" aria-labelledby="h-settings">
-        <h2 id="h-settings">Print settings</h2>
-        <table class="recipe" id="recipe" hidden></table>
-        <dl class="facts" id="settings"></dl>
-        <div class="opts-head"><h3>Printer options</h3><p class="opts-sum" id="options-sum"></p></div>
-        <ul class="switches" id="options"></ul>
-      </section>
-      <section class="panel" aria-labelledby="h-temp">
-        <h2 id="h-temp">Resin temperature</h2>
-        <p class="panel-big"><span id="temp-now">–</span><span class="panel-unit">°F</span></p>
-        <p class="panel-note" id="temp-note">&nbsp;</p>
-        <div class="chart" id="chart-temp"><canvas></canvas><div class="tip" hidden></div></div>
-      </section>
-      <section class="panel" aria-labelledby="h-peel">
-        <h2 id="h-peel">Peel force</h2>
-        <p class="panel-note">Raw sensor reading per layer (no known unit). Dots are layers; the line is the 9-layer median.</p>
-        <div class="chart chart-tall" id="chart-peel"><canvas></canvas><div class="tip" hidden></div></div>
-      </section>
-      <section class="panel" aria-labelledby="h-printer">
-        <h2 id="h-printer">Health</h2>
-        <ul class="switches ledger" id="stats"></ul>
-      </section>
+      <div class="panels-col">
+        <section class="panel" aria-labelledby="h-settings">
+          <h2 id="h-settings">Print settings</h2>
+          <table class="recipe" id="recipe" hidden></table>
+          <dl class="facts" id="settings"></dl>
+        </section>
+        <section class="panel" aria-labelledby="h-peel">
+          <h2 id="h-peel">Peel force</h2>
+          <p class="panel-note">Raw sensor reading per layer (no known unit). Dots are layers; the line is the 9-layer median.</p>
+          <div class="chart chart-tall" id="chart-peel"><canvas></canvas><div class="tip" hidden></div></div>
+        </section>
+      </div>
+      <div class="panels-col">
+        <section class="panel" aria-labelledby="h-temp">
+          <h2 id="h-temp">Resin temperature</h2>
+          <p class="panel-big"><span id="temp-now">–</span><span class="panel-unit">°F</span></p>
+          <p class="panel-note" id="temp-note">&nbsp;</p>
+          <div class="chart" id="chart-temp"><canvas></canvas><div class="tip" hidden></div></div>
+        </section>
+        <section class="panel" aria-labelledby="h-options">
+          <div class="opts-head"><h2 id="h-options">Printer options</h2><p class="opts-sum" id="options-sum"></p></div>
+          <ul class="switches" id="options"></ul>
+        </section>
+      </div>
     </div>
 
+    <!-- Health at a glance: four numbers. The whole picture is on the Health page. -->
+    <section class="band" aria-labelledby="glance-h">
+      <div class="band-head"><h2 id="glance-h">Health</h2><a class="link-btn" href="/health" data-tab-link="health">See all</a></div>
+      <dl class="glance" id="health-glance"></dl>
+    </section>
+
     <!-- Connections: the printer Holdfast holds, and every agent that talks to Holdfast. -->
-    <section class="conns" id="conns" aria-labelledby="conns-h">
-      <h2 id="conns-h">Connections</h2>
-      <div class="conns-grid">
-        <div class="conn-col">
+    <section class="band conns" id="conns" aria-labelledby="conns-h">
+      <div class="band-head"><h2 id="conns-h">Connections</h2></div>
+      <div class="band-grid">
+        <div class="band-col">
           <h3>Printer</h3>
           <div class="conn-row" id="conn-printer"></div>
           <p class="conn-what" id="conn-what"></p>
           <p class="conn-actions" id="conn-actions" aria-live="polite"></p>
         </div>
-        <div class="conn-col">
+        <div class="band-col">
           <h3>Agents</h3>
           <ul class="agents" id="agents-now"></ul>
           <p class="conn-what">Connect as many as you like. Claude, ChatGPT and Gemini can all be connected at the same time; they talk to Holdfast, and Holdfast talks to the printer.</p>
@@ -196,6 +207,17 @@
     <div id="agents-wrap" hidden>
       <h2 class="agents-h">Connected agents</h2>
       <ul class="agents" id="agents-setup"></ul>
+    </div>
+  </section>
+
+  <!-- ================= HEALTH ================= -->
+  <section class="view" id="view-health" hidden aria-labelledby="health-h">
+    <div class="send-head">
+      <h1 id="health-h" class="title">Health</h1>
+      <p class="band-sum" id="health-sum"></p>
+    </div>
+    <div class="band health">
+      <div class="band-grid band-3" id="stats"></div>
     </div>
   </section>
 
