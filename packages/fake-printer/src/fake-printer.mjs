@@ -222,7 +222,7 @@ export async function startFakePrinter({ host = "127.0.0.1", httpPort = 0, mqttP
   }
   const camSrv = http.createServer((req, res) => {
     if (!/^\/(flv|live\/0)$/.test(new URL(req.url, "http://x").pathname) || !printer.capture) { res.writeHead(200); return res.end("ok"); }
-    res.writeHead(200, { "Content-Type": "video/x-flv", "Access-Control-Allow-Origin": "*" });
+    res.writeHead(200, { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" });
     viewers.add(res); res.on("close", () => viewers.delete(res));
     if (!ff) {
       // A test picture: H.264 baseline, 640x480, 10 fps, in FLV, like the real camera.

@@ -40,25 +40,34 @@ export class Camera {
   openUpstream(streamPath) {
     return new Promise((resolve) => {
       const req = http.get({ host: this.o.link.o.ip, port: this.o.port, path: `/${streamPath}`, timeout: 8000 }, (res) => {
-        if (!/flv/i.test(res.headers["content-type"] || "")) { res.resume(); return resolve(false); }   // "ok" = stream not active
-        const ff = spawn("ffmpeg", ["-loglevel", "error", "-fflags", "nobuffer+igndts+discardcorrupt", "-f", "flv", "-i", "pipe:0",
-          "-vf", `fps=${this.o.fps}`, "-q:v", "5", "-f", "mjpeg", "pipe:1"], { stdio: ["pipe", "pipe", "ignore"] });
-        this.ff = ff; this.up = req;
-        res.pipe(ff.stdin);
-        ff.stdin.on("error", () => {});
-        let buf = Buffer.alloc(0);
-        ff.stdout.on("data", (c) => {
-          buf = Buffer.concat([buf, c]); if (buf.length > 8e6) buf = Buffer.alloc(0);   // no picture end in 8 MB: corrupt, start over
-          for (;;) {
-            const s = buf.indexOf(Buffer.from([0xff, 0xd8])); if (s < 0) { buf = Buffer.alloc(0); break; }
-            const e = buf.indexOf(Buffer.from([0xff, 0xd9]), s + 2); if (e < 0) { buf = buf.subarray(s); break; }
-            this.onFrame(Buffer.from(buf.subarray(s, e + 2))); buf = buf.subarray(e + 2);
-          }
+        // The real P1 labels its video "text/plain", so trust the bytes, not the label: a stream starts with "FLV".
+        // Anything else (a short "ok" while the stream isn't running) means try the other path.
+        res.once("data", (first) => {
+          if (first.subarray(0, 3).toString("latin1") !== "FLV") { res.resume(); req.destroy(); return resolve(false); }
+          start(first);
         });
-        const end = () => { if (this.ff === ff) { this.ff = null; this.up = null; this.publish(); } };
-        ff.on("close", end); ff.on("error", end);
-        res.on("end", () => { try { ff.stdin.end(); } catch {} });
-        resolve(true);
+        res.once("end", () => resolve(false));
+        const start = (first) => {
+          const ff = spawn("ffmpeg", ["-loglevel", "error", "-fflags", "nobuffer+igndts+discardcorrupt", "-f", "flv", "-i", "pipe:0",
+            "-vf", `fps=${this.o.fps}`, "-q:v", "5", "-f", "mjpeg", "pipe:1"], { stdio: ["pipe", "pipe", "ignore"] });
+          this.ff = ff; this.up = req;
+          ff.stdin.on("error", () => {});
+          ff.stdin.write(first);
+          res.pipe(ff.stdin);
+          let buf = Buffer.alloc(0);
+          ff.stdout.on("data", (c) => {
+            buf = Buffer.concat([buf, c]); if (buf.length > 8e6) buf = Buffer.alloc(0);   // no picture end in 8 MB: corrupt, start over
+            for (;;) {
+              const s = buf.indexOf(Buffer.from([0xff, 0xd8])); if (s < 0) { buf = Buffer.alloc(0); break; }
+              const e = buf.indexOf(Buffer.from([0xff, 0xd9]), s + 2); if (e < 0) { buf = buf.subarray(s); break; }
+              this.onFrame(Buffer.from(buf.subarray(s, e + 2))); buf = buf.subarray(e + 2);
+            }
+          });
+          const end = () => { if (this.ff === ff) { this.ff = null; this.up = null; this.publish(); } };
+          ff.on("close", end); ff.on("error", end);
+          res.on("end", () => { try { ff.stdin.end(); } catch {} });
+          resolve(true);
+        };
       });
       req.on("timeout", () => req.destroy(new Error("camera timeout")));
       req.on("error", () => resolve(false));
