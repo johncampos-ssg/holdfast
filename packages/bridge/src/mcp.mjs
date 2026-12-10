@@ -53,10 +53,14 @@ export const PROMPTS = [
 
 /** Pairing: a Claude asks to connect, the owner sees the same code in the app and presses Allow. */
 export class Pairings {
-  constructor(agents, model) { this.agents = agents; this.model = model; this.all = new Map(); }
+  constructor(agents, model) {
+    this.agents = agents; this.model = model; this.all = new Map();
+    setInterval(() => { if (this.all.size) this.sync(); }, 30000).unref();   // expired prompts leave the app on their own
+  }
   sync() { this.prune(); this.model.s.pairing = [...this.all.values()].filter((p) => p.status === "pending").map(({ id, code, label, createdAt }) => ({ id, code, label, createdAt })); this.model.changed(); }
   prune() {
-    for (const [id, p] of this.all) if (Date.now() - p.createdAt > 5 * 60000) {
+    // A prompt lives 5 minutes; once answered, Claude has 2 more minutes to collect the key.
+    for (const [id, p] of this.all) if (Date.now() - (p.decidedAt ?? p.createdAt) > (p.decidedAt ? 2 : 5) * 60000) {
       if (p.status === "allowed" && p.agentId) this.agents.remove(p.agentId);   // allowed but never collected: no orphan key
       this.all.delete(id);
     }
@@ -74,15 +78,17 @@ export class Pairings {
     return { id: p.id, code: p.code, poll, expiresAt: p.createdAt + 5 * 60000 };
   }
   decide(id, allow) {
+    this.prune();
     const p = this.all.get(id);
     if (!p || p.status !== "pending") throw new Error("That request has expired. Ask Claude to connect again.");
-    p.status = allow ? "allowed" : "denied";
+    p.status = allow ? "allowed" : "denied"; p.decidedAt = Date.now();
     if (allow) { const made = this.agents.create(p.label); p.key = made.token; p.agentId = made.agent.id; }
     this.sync();
     return { status: p.status, label: p.label };
   }
   /** Claude's side asks how it went. The key is handed over once, only to the poller that started it. */
   poll(id, poll) {
+    this.prune();
     const p = this.all.get(id);
     if (!p) return { status: "expired" };
     const h = crypto.createHash("sha256").update(String(poll || "")).digest();
@@ -91,6 +97,21 @@ export class Pairings {
     if (p.status === "denied") { this.all.delete(id); this.sync(); }
     return { status: p.status };
   }
+}
+
+/** Check tool arguments against the tool's own schema: required, types, enums, ranges, nothing extra. */
+export function badArgs(schema, args) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
+  for (const k of schema.required || []) if (args[k] === undefined) return `${k} is required`;
+  for (const [k, v] of Object.entries(args)) {
+    const s = schema.properties?.[k];
+    if (!s) return `unknown argument ${k}`;
+    if (s.type === "string" && (typeof v !== "string" || v.length > 4096)) return `${k} must be text`;
+    if (s.type === "boolean" && typeof v !== "boolean") return `${k} must be true or false`;
+    if (s.type === "integer" && (!Number.isInteger(v) || (s.minimum != null && v < s.minimum) || (s.maximum != null && v > s.maximum))) return `${k} must be a whole number${s.minimum != null ? ` from ${s.minimum} to ${s.maximum}` : ""}`;
+    if (s.enum && !s.enum.includes(v)) return `${k} must be one of ${s.enum.join(", ")}`;
+  }
+  return null;
 }
 
 /** Agent tokens: random, shown once, stored as a SHA-256 hash. */
@@ -122,14 +143,20 @@ export function createMcp(ctx) {
   const demo = () => (model.s.demo ? "DEMO (pretend printer, not the owner's real one). " : "");
   const text = (t, structured) => ({ content: [{ type: "text", text: demo() + t }], ...(structured && { structuredContent: structured }) });
   const refuse = (t) => ({ content: [{ type: "text", text: demo() + t }], isError: true });
+  // Reading a path on the bridge's own computer is only allowed inside HOLDFAST_IMPORT_DIR, if the owner set one.
+  // Otherwise the Holdfast plugin sends the file's bytes from Claude's computer (or POST /api/v1/files).
+  const importDir = process.env.HOLDFAST_IMPORT_DIR ? fs.realpathSync(process.env.HOLDFAST_IMPORT_DIR) : null;
   const readPp1 = (p) => {
     if (typeof p !== "string" || !path.isAbsolute(p) || !/\.pp1$/i.test(p)) throw new Error("Give an absolute path to a .pp1 file.");
-    const st = fs.statSync(p);
+    if (!importDir) throw new Error("This Holdfast doesn't read files from its own computer. Use the Holdfast plugin, which sends the file from Claude's computer.");
+    let real; try { real = fs.realpathSync(p); } catch { throw new Error("No such file in Holdfast's import folder."); }
+    if (!real.startsWith(importDir + path.sep)) throw new Error("No such file in Holdfast's import folder.");
+    const st = fs.statSync(real);
     if (!st.isFile() || st.size > 600e6) throw new Error("That isn't a .pp1 file Holdfast can read.");
-    return fs.readFileSync(p);
+    return fs.readFileSync(real);
   };
   const reportText = (r) => `${r.layers} layers, ${r.heightMm} mm tall, about ${r.estimateMin} min, ${r.resinMl ?? "?"} mL. Bottom: ${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s. ${r.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${r.bottomWhy.join("; ")}.`}`;
-  const link_ = (host, id) => `http://${host}/?request=${id}`;
+  const link_ = (where, id) => `${where.proto || "http"}://${where.host}/?request=${id}`;
 
   const handlers = {
     get_status() {
@@ -159,10 +186,10 @@ export function createMcp(ctx) {
       const before = model.s.printer.light === 1;
       const setLight = (on) => link.run((s) => s.control("light", "light", "control", { type: 3, status: on ? 1 : 0 })).catch(() => {});
       const want = light === "on" || (light === "auto" && !before) ? true : light === "off" ? false : before;
-      if (want !== before) { await setLight(want); await sleep(1500); }
+      if (want !== before) { await setLight(want); model.s.printer.light = want ? 1 : 0; model.changed(); await sleep(1500); }
       let jpg;
       try { jpg = await camera.still({ fresherThan: 0, timeout: 12000 }); }
-      finally { if (light === "auto" && want !== before) await setLight(before); }
+      finally { if (light === "auto" && want !== before) { await setLight(before); model.s.printer.light = before ? 1 : 0; model.changed(); } }
       return { content: [{ type: "image", data: jpg.toString("base64"), mimeType: "image/jpeg" }, { type: "text", text: `${demo()}Live photo, ${new Date().toLocaleTimeString()}.` }] };
     },
     async list_files({ where = "library" }) {
@@ -198,18 +225,20 @@ export function createMcp(ctx) {
       return { content, structuredContent: st };
     },
     async pause_print() {
-      if (!["printing", "starting"].includes(model.s.phase)) return refuse("Nothing is printing, so there's nothing to pause.");
+      const busy = model.s.printer.status && model.s.printer.status !== "free";
+      if (!["printing", "starting"].includes(model.s.phase) && !busy) return refuse("Nothing is printing, so there's nothing to pause.");
       const r = await link.run(async (s) => { const taskid = await currentTaskId(s); return s.control("print", "print", "pause", taskid != null ? { taskid } : null); }, { urgent: true });
       store.event("pause", "Paused by an agent");
       return text("Paused. Resuming needs the owner.", { state: r.state ?? null });
     },
     async set_light({ on }) {
       await link.run((s) => s.control("light", "light", "control", { type: 3, status: on ? 1 : 0 }));
+      model.s.printer.light = on ? 1 : 0; model.changed();   // the app's Light button follows at once
       return text(`Light ${on ? "on" : "off"}.`);
     },
-    request_start({ file, preset = "safe" }, { host }) {
+    request_start({ file, preset = "safe" }, where) {
       const r = requests.create({ file: String(file), preset, by: "agent" });
-      return text(`Asked the owner. Nothing starts until they approve in the Holdfast app: ${link_(host, r.id)}. ${r.detail.warnings.join(" ")} Follow it with get_request.`, { request_id: r.id, status: r.status, approveAt: link_(host, r.id), warnings: r.detail.warnings, checklist: r.detail.checklist });
+      return text(`Asked the owner. Nothing starts until they approve in the Holdfast app: ${link_(where, r.id)}. ${r.detail.warnings.join(" ")} Follow it with get_request.`, { request_id: r.id, status: r.status, approveAt: link_(where, r.id), warnings: r.detail.warnings, checklist: r.detail.checklist });
     },
     async get_request({ request_id, wait_seconds = 0 }) {
       const t0 = Date.now();
@@ -225,7 +254,7 @@ export function createMcp(ctx) {
   };
 
   /** Handle one POST /mcp body (already parsed). Returns [status, body|null]. */
-  return async function handle(msg, { host, agent }) {
+  return async function handle(msg, { host, agent, proto }) {
     const reply = (result) => [200, { jsonrpc: "2.0", id: msg.id, result }];
     const error = (code, message) => [200, { jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } }];
     if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return error(-32600, "Invalid request");
@@ -248,7 +277,10 @@ export function createMcp(ctx) {
         const name = msg.params?.name, fn = handlers[name];
         if (!fn) return error(-32602, `Unknown tool: ${name}`);
         if (!agent) return reply(refuse("Claude isn't connected to Holdfast yet. With the Holdfast plugin, call connect_holdfast; otherwise make a key in the app (Connect Claude)."));
-        try { return reply(await fn(msg.params?.arguments || {}, { host, agent })); }
+        const args = msg.params?.arguments ?? {};
+        const bad = badArgs(TOOLS.find((t) => t.name === name).inputSchema, args);
+        if (bad) return reply(refuse(`${name}: ${bad}`));
+        try { return reply(await fn(args, { host, agent, proto })); }
         catch (e) { return reply(refuse(e.message)); }
       }
       default: return error(-32601, `Method not found: ${msg.method}`);

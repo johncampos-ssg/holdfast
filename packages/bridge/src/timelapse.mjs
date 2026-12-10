@@ -8,12 +8,12 @@ import { spawn } from "node:child_process";
 const TARGET_FRAMES = 240;   // about 10 seconds of video at 24 fps, whatever the print's length
 
 export class Timelapse {
-  constructor({ dir, camera, model, store, log, buildDelayMs = 60000 }) {
+  /** A finished print's video is built by the caller after the end photo (main.mjs); stopped or failed prints here. */
+  constructor({ dir, camera, model, store, log }) {
     this.dir = path.join(dir, "timelapse"); this.camera = camera; this.model = model; this.store = store; this.log = log;
     fs.mkdirSync(this.dir, { recursive: true });
     this.busy = false; this.count = 0; this.printId = null;
     model.on("layer", (l) => this.onLayer(l).catch(() => {}));
-    model.on("finished", ({ printId }) => setTimeout(() => this.build(printId).catch((e) => this.log?.(`time-lapse failed: ${e.message}`)), buildDelayMs));
     model.on("phase", (p) => { if (["stopped", "error"].includes(p)) this.build(this.model.s.lastPrint?.id).catch(() => {}); });
   }
   framesDir(id) { return path.join(this.dir, String(id)); }
@@ -41,18 +41,26 @@ export class Timelapse {
     const frames = fs.readdirSync(this.framesDir(id)).filter((f) => f.endsWith(".jpg")).sort();
     if (frames.length < 2) return null;
     const pr = this.store.print(id);
-    const photo = pr?.photo && path.join(path.dirname(this.dir), "photos", pr.photo);
+    const photo = pr?.photo && path.join(path.dirname(this.dir), "photos", path.basename(pr.photo));
+    const copies = [];
     if (photo && fs.existsSync(photo)) {
       let n = frames.length;
-      for (let i = 0; i < 48; i++) fs.copyFileSync(photo, path.join(this.framesDir(id), `${String(++n).padStart(5, "0")}.jpg`));
+      for (let i = 0; i < 48; i++) { const f = path.join(this.framesDir(id), `${String(++n).padStart(5, "0")}.jpg`); fs.copyFileSync(photo, f); copies.push(f); }
     }
     const out = this.file(id), tmp = `${out}.part.mp4`;
-    await new Promise((res, rej) => {
-      const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-framerate", "24", "-i", path.join(this.framesDir(id), "%05d.jpg"),
-        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp], { stdio: ["ignore", "ignore", "pipe"] });
-      let err = ""; ff.stderr.on("data", (d) => (err += d));
-      ff.on("error", rej); ff.on("close", (c) => (c === 0 ? res() : rej(new Error(err.trim() || `ffmpeg exit ${c}`))));
-    });
+    try {
+      await new Promise((res, rej) => {
+        const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-framerate", "24", "-i", path.join(this.framesDir(id), "%05d.jpg"),
+          "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp], { stdio: ["ignore", "ignore", "pipe"] });
+        let err = ""; ff.stderr.on("data", (d) => { if (err.length < 4000) err += d; });
+        ff.on("error", rej); ff.on("close", (c) => (c === 0 ? res() : rej(new Error(err.trim() || `ffmpeg exit ${c}`))));
+      });
+    } catch (e) {
+      // Leave the print's own frames for a later try; take away what this attempt added.
+      for (const f of copies) fs.rmSync(f, { force: true });
+      fs.rmSync(tmp, { force: true });
+      throw e;
+    }
     fs.renameSync(tmp, out);
     fs.rmSync(this.framesDir(id), { recursive: true, force: true });   // the video stays; the frames go
     this.store.updatePrint(id, { timelapse: path.basename(out) });
@@ -68,8 +76,8 @@ export function sendFileWithRanges(req, res, file, type) {
   const size = fs.statSync(file).size;
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
   if (!m) { res.writeHead(200, { "Content-Type": type, "Content-Length": size, "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=86400" }); return fs.createReadStream(file).pipe(res); }
-  let start = m[1] === "" ? size - Number(m[2]) : Number(m[1]);
-  let end = m[1] !== "" && m[2] !== "" ? Number(m[2]) : size - 1;
+  let start = m[1] === "" ? Math.max(0, size - Number(m[2])) : Number(m[1]);   // suffix ranges larger than the file mean "all of it"
+  let end = m[1] !== "" && m[2] !== "" ? Math.min(Number(m[2]), size - 1) : size - 1;
   if (isNaN(start) || start < 0 || start >= size || end >= size || start > end) { res.writeHead(416, { "Content-Range": `bytes */${size}` }); return res.end(); }
   res.writeHead(206, { "Content-Type": type, "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${size}`, "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=86400" });
   fs.createReadStream(file, { start, end }).pipe(res);

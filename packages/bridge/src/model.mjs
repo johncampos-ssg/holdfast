@@ -108,6 +108,9 @@ export class Model extends EventEmitter {
       // An idle answer to print/query: nothing running.
       return;
     }
+    // The printer keeps reporting the last job ("finished", with its file name) until a new one starts. With no job
+    // running, that is old news, not a new print that ended. (A print that ended while we were away is caught by onFree.)
+    if (!this.s.job && /finish|complete|stop|cancel|fail|error/.test(st)) return;
     const firstSight = !this.s.job || (d.filename && this.s.job.file !== d.filename);
     if (firstSight && d.filename) this.beginJob(d);
     const j = this.s.job;
@@ -199,6 +202,8 @@ export class Model extends EventEmitter {
   /** A person's answer to "Did it stick?". */
   verdict(v) {
     if (!["held", "dropped", "unsure"].includes(v)) throw new Error("verdict must be held, dropped or unsure");
+    if (ACTIVE.has(this.s.phase)) throw new Error("A print is running. Answer after it ends.");
+    if (!this.s.lastPrint) throw new Error("There's no print to answer for yet.");
     const id = this.s.lastPrint?.id ?? this.printId;
     if (id) this.store.updatePrint(id, { verdict: v, verdict_at: Date.now() });
     if (v === "held") this.s.vatLock = { on: false, reason: "" };
@@ -210,6 +215,8 @@ export class Model extends EventEmitter {
   }
   /** A person ticked: vat out, checked for cured bits, resin filtered. */
   vatChecked() {
+    if (this.s.phase === "unchecked") throw new Error("Answer \"Did it stick?\" first.");
+    if (ACTIVE.has(this.s.phase)) throw new Error("A print is running.");
     this.s.vatLock = { on: false, reason: "" };
     this.store.event("vat", "Vat checked by a person");
     this.setPhase("idle"); this.persist(); this.changed();

@@ -46,7 +46,7 @@ export function openStore(dir) {
     dropPushSub: (endpoint) => q("DELETE FROM push_subs WHERE endpoint = ?").run(endpoint),
 
     saveRequest: (r) => q("INSERT OR REPLACE INTO requests (id, kind, file, created_at, status, decided_at, detail) VALUES (?, ?, ?, ?, ?, ?, ?)").run(r.id, r.kind, r.file ?? null, r.createdAt, r.status, r.decidedAt ?? null, JSON.stringify(r.detail ?? null)),
-    request: (id) => { const r = q("SELECT * FROM requests WHERE id = ?").get(id); return r && { ...r, detail: JSON.parse(r.detail) }; },
+    request: (id) => { const r = q("SELECT * FROM requests WHERE id = ?").get(id); return r && { id: r.id, kind: r.kind, file: r.file, createdAt: r.created_at, status: r.status, decidedAt: r.decided_at, detail: JSON.parse(r.detail) }; },
     close: () => db.close(),
   };
   return s;

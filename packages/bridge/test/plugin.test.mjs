@@ -34,7 +34,18 @@ let n = 0;
 const ask = (method, params) => new Promise((r) => { const id = ++n; waiting.set(id, r); shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`); });
 const call = async (name, args = {}) => (await ask("tools/call", { name, arguments: args })).result;
 const get = async (p) => (await fetch(base + p)).json();
-const app = (p, b) => fetch(base + p, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify(b ?? {}) });
+// Like the app: a person-only action asks for the owner PIN once (here 2468), then goes ahead with the session cookie.
+let cookie = "";
+async function asPerson(go) {
+  let r = await go();
+  if (r.status !== 401) return r;
+  const j = await r.clone().json().catch(() => ({}));
+  if (j.code !== "owner") return r;
+  const s = await fetch(`${base}/api/v1/owner/${j.pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468" }) });
+  cookie = (s.headers.get("set-cookie") || "").split(";")[0];
+  return go();
+}
+const app = (p, b) => asPerson(() => fetch(base + p, { method: "POST", headers: { Origin: base, ...(cookie && { Cookie: cookie }), "Content-Type": "application/json" }, body: JSON.stringify(b ?? {}) }));
 async function until(fn, ms = 10000, what = "condition") { const t0 = Date.now(); for (;;) { let v; try { v = await fn(); } catch {} if (v) return v; if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}\n${logs}`); await sleep(100); } }
 
 test.after(async () => { shim.kill(); bridge.kill("SIGTERM"); await sleep(300); await fake.close(); fs.rmSync(dir, { recursive: true, force: true }); });

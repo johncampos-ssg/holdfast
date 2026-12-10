@@ -6,3 +6,15 @@ node_modules/
 *.pp1
 .impeccable/config.local.json
 .impeccable/hook.cache.json
+.impeccable/
+.env*
+*.db
+*.db-*
+*.pem
+*.key
+*.pwmx
+*.pwma
+*.ctb
+*.goo
+*.stl
+*.3mf

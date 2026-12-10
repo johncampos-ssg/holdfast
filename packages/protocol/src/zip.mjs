@@ -14,13 +14,15 @@ export function findEocd(buf) {
 /** List entries: [{ name, method, compSize, size, offset }]. Throws on a damaged index. */
 export function listEntries(buf) {
   const eocd = findEocd(buf);
-  if (eocd < 0) throw new Error("not a zip: no end record");
+  if (eocd < 0 || eocd + 22 > buf.length) throw new Error("not a zip: no end record");
   const count = buf.readUInt16LE(eocd + 10), cdOff = buf.readUInt32LE(eocd + 16);
+  if (cdOff > buf.length) throw new Error("zip index damaged");
   const out = [];
   let p = cdOff;
   for (let n = 0; n < count; n++) {
     if (p + 46 > buf.length || buf.readUInt32LE(p) !== CEN) throw new Error("zip index damaged");
     const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30), commentLen = buf.readUInt16LE(p + 32);
+    if (p + 46 + nameLen > buf.length) throw new Error("zip index damaged");
     out.push({
       name: buf.subarray(p + 46, p + 46 + nameLen).toString("utf8"),
       method: buf.readUInt16LE(p + 10), compSize: buf.readUInt32LE(p + 20), size: buf.readUInt32LE(p + 24),
@@ -31,15 +33,26 @@ export function listEntries(buf) {
   return out;
 }
 
-/** Read one entry's bytes, or null if it isn't there. */
-export function readEntry(buf, name) {
-  const e = listEntries(buf).find((x) => x.name === name);
+/** No single entry we read is ever bigger than this: a crafted file can't inflate into gigabytes. */
+export const MAX_ENTRY = 64 * 1024 * 1024;
+
+/**
+ * Read one entry's bytes, or null if it isn't there. `entries` (from listEntries) saves re-reading the index when
+ * reading many entries. Every offset is checked against the file, and the output is capped at `maxBytes`.
+ */
+export function readEntry(buf, name, { entries, maxBytes = MAX_ENTRY } = {}) {
+  const e = (entries ?? listEntries(buf)).find((x) => x.name === name);
   if (!e) return null;
-  if (buf.readUInt32LE(e.offset) !== LOC) throw new Error(`zip entry ${name} damaged`);
+  if (e.offset + 30 > buf.length || buf.readUInt32LE(e.offset) !== LOC) throw new Error(`zip entry ${name} damaged`);
   const start = e.offset + 30 + buf.readUInt16LE(e.offset + 26) + buf.readUInt16LE(e.offset + 28);
+  if (start + e.compSize > buf.length) throw new Error(`zip entry ${name} damaged`);
+  if (e.size > maxBytes) throw new Error(`zip entry ${name} is too large`);
   const raw = buf.subarray(start, start + e.compSize);
   if (e.method === 0) return Buffer.from(raw);
-  if (e.method === 8) return zlib.inflateRawSync(raw);
+  if (e.method === 8) {
+    try { return zlib.inflateRawSync(raw, { maxOutputLength: maxBytes }); }
+    catch { throw new Error(`zip entry ${name} is damaged or too large`); }
+  }
   throw new Error(`zip entry ${name} uses an unsupported method (${e.method})`);
 }
 

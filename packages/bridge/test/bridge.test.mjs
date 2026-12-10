@@ -24,7 +24,18 @@ const bridge = spawn(process.execPath, [MAIN, "--printer", "127.0.0.1", "--port"
 bridge.stdout.on("data", (d) => (logs += d)); bridge.stderr.on("data", (d) => (logs += d));
 
 const get = async (p) => (await fetch(base + p)).json();
-const post = (p, body, { origin = base, raw } = {}) => fetch(base + p, { method: "POST", headers: { ...(origin && { Origin: origin }), "Content-Type": raw ? "application/octet-stream" : "application/json" }, body: raw ?? JSON.stringify(body ?? {}) });
+// Like the app: a person-only action asks for the owner PIN once (here 2468), then goes ahead with the session cookie.
+let cookie = "";
+async function asPerson(go) {
+  let r = await go();
+  if (r.status !== 401) return r;
+  const j = await r.clone().json().catch(() => ({}));
+  if (j.code !== "owner") return r;
+  const s = await fetch(`${base}/api/v1/owner/${j.pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468" }) });
+  cookie = (s.headers.get("set-cookie") || "").split(";")[0];
+  return go();
+}
+const post = (p, body, { origin = base, raw } = {}) => asPerson(() => fetch(base + p, { method: "POST", headers: { ...(origin && { Origin: origin }), ...(cookie && { Cookie: cookie }), "Content-Type": raw ? "application/octet-stream" : "application/json" }, body: raw ?? JSON.stringify(body ?? {}) }));
 async function until(fn, ms = 10000, what = "condition") { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}\n${logs}`); await sleep(100); } }
 const starts = () => fake.printer.published.filter((x) => x.type === "print" && x.action === "start");
 const TICKS = [true, true, true, true];

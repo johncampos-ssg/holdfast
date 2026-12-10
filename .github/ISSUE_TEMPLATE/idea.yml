@@ -1,0 +1,10 @@
+name: An idea
+description: Something Holdfast could do better.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help, and why?
+    validations:
+      required: true

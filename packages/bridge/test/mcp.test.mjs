@@ -20,12 +20,23 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "holdfast-mcp-"));
 const part = path.join(data, "agent-part.pp1"); fs.writeFileSync(part, safePp1());
 let logs = "";
 const bridge = spawn(process.execPath, [MAIN, "--printer", "127.0.0.1", "--port", String(port), "--data", path.join(data, "bridge")], {
-  env: { ...process.env, HOLDFAST_PRINTER_HTTP_PORT: String(fake.ports.http), HOLDFAST_MIN_BACKOFF_MS: "500" } });
+  env: { ...process.env, HOLDFAST_PRINTER_HTTP_PORT: String(fake.ports.http), HOLDFAST_MIN_BACKOFF_MS: "500", HOLDFAST_IMPORT_DIR: data } });
 bridge.stdout.on("data", (d) => (logs += d)); bridge.stderr.on("data", (d) => (logs += d));
 test.after(async () => { bridge.kill("SIGTERM"); await sleep(300); await fake.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
 const get = async (p) => (await fetch(base + p)).json();
-const app = (p, b) => fetch(base + p, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify(b ?? {}) });
+// Like the app: a person-only action asks for the owner PIN once (here 2468), then goes ahead with the session cookie.
+let cookie = "";
+async function asPerson(go) {
+  let r = await go();
+  if (r.status !== 401) return r;
+  const j = await r.clone().json().catch(() => ({}));
+  if (j.code !== "owner") return r;
+  const s = await fetch(`${base}/api/v1/owner/${j.pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468" }) });
+  cookie = (s.headers.get("set-cookie") || "").split(";")[0];
+  return go();
+}
+const app = (p, b) => asPerson(() => fetch(base + p, { method: "POST", headers: { Origin: base, ...(cookie && { Cookie: cookie }), "Content-Type": "application/json" }, body: JSON.stringify(b ?? {}) }));
 async function until(fn, ms = 10000, what = "condition") { const t0 = Date.now(); for (;;) { let v; try { v = await fn(); } catch {} if (v) return v; if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}\n${logs}`); await sleep(100); } }
 let token, keyId, n = 0;
 const rpc = async (method, params, { auth = token, origin } = {}) => {
@@ -70,6 +81,8 @@ test("Claude and the app use the printer at the same time", async () => {
 });
 
 test("an agent can add a file and ask, but only a person can start", async () => {
+  assert.equal((await call("check_file", { path: "/etc/passwd.pp1" })).isError, true, "nothing outside the import folder");
+  assert.match((await call("list_prints", { limit: -1 })).content[0].text, /whole number/, "arguments are checked against the schema");
   const added = await call("add_file", { path: part });
   assert.equal(added.isError, undefined, JSON.stringify(added));
   assert.match(added.content[0].text, /Bottom layers look safe/);

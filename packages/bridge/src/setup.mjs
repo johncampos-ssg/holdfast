@@ -8,7 +8,8 @@ const TESTED = new Set([131]);
 
 /** Why this address can't be a printer on a home network, or null if it can. Hostnames are refused on purpose. */
 export function addressProblem(address, { allowLoopback = false } = {}) {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(address ?? "").trim());
+  // No leading zeros: "010.0.0.1" would be read as octal by URL parsers and point somewhere else entirely.
+  const m = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(String(address ?? "").trim());
   const shape = "Type the address as four numbers with dots, like 192.168.1.50.";
   if (!m) return shape;
   const [a, b, c, d] = m.slice(1).map(Number);

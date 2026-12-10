@@ -12,11 +12,43 @@ const day = (t) => new Date(t).toLocaleDateString([], { month: "short", day: "nu
 const mb = (b) => (b == null ? "–" : b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-async function api(path, body, { method } = {}) {
+async function api(path, body, { method, retried } = {}) {
   const res = await fetch(`/api/v1${path}`, { method: method || (body !== undefined ? "POST" : "GET"), headers: body !== undefined ? { "Content-Type": "application/json" } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
   const j = await res.json().catch(() => ({}));
+  // Person-only actions need the owner PIN once on this device: ask for it, then do what was asked.
+  if (res.status === 401 && j.code === "owner" && !retried) { await askPin(j.pinSet); return api(path, body, { method, retried: true }); }
   if (!res.ok) throw new Error(j.error || `Something went wrong (HTTP ${res.status}).`);
   return j;
+}
+
+// ---------------- the owner PIN ----------------
+function askPin(pinSet) {
+  const dlg = $("#pin-dlg"), err = $("#pin-error"), form = $("#pin-form");
+  $("#pin-h").textContent = pinSet ? "Enter your owner PIN" : "Choose an owner PIN";
+  $("#pin-why").textContent = pinSet
+    ? "Starting prints, answering \"Did it stick?\" and changing settings need the owner's PIN, once on each device. Claude never gets it."
+    : "Pick 4 to 8 digits. You'll type it once on each phone or computer you use. It keeps other programs on your network, Claude included, from starting prints. Pause never needs it.";
+  $("#pin-2-wrap").hidden = pinSet; $("#pin-1").value = ""; $("#pin-2").value = ""; err.hidden = true;
+  dlg.showModal(); $("#pin-1").focus();
+  return new Promise((resolve, reject) => {
+    const say = (t) => { err.hidden = false; err.textContent = t; };
+    const onSubmit = async (e) => {
+      if (e.submitter?.value === "cancel") return;   // the dialog closes; onClose rejects
+      e.preventDefault();
+      const pin = $("#pin-1").value.trim();
+      if (!/^\d{4,8}$/.test(pin)) return say("Use 4 to 8 digits.");
+      if (!pinSet && pin !== $("#pin-2").value.trim()) return say("The two PINs don't match.");
+      try {
+        const r = await fetch(`/api/v1/owner/${pinSet ? "unlock" : "pin"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return say(j.error || "That didn't work.");
+        done(); dlg.close("ok"); resolve();
+      } catch { say("Can't reach Holdfast."); }
+    };
+    const onClose = () => { if (dlg.returnValue !== "ok") { done(); reject(new Error("Cancelled: that needs the owner PIN.")); } };
+    const done = () => { form.onsubmit = null; dlg.onclose = null; };
+    form.onsubmit = onSubmit; dlg.onclose = onClose;
+  });
 }
 
 let S = null;            // latest snapshot
@@ -52,7 +84,11 @@ function connect() {
     if (l.resin != null) { const now = Date.now(); if (!tempHistory.length || now - tempHistory[tempHistory.length - 1][0] > 20000) tempHistory.push([now, l.resin]); }
     if (!$("#view-now").hidden) drawCharts();
   });
-  es.onerror = () => { document.body.dataset.conn = "offline"; $("#conn-text").textContent = "Bridge unreachable"; };
+  // Lost contact with the bridge itself: say so, and don't leave buttons that can't work.
+  es.onerror = () => {
+    document.body.dataset.conn = "offline"; $("#conn-text").textContent = "Holdfast unreachable";
+    $("#headline").textContent = "Can't reach Holdfast"; $("#pause").disabled = true; $("#light").disabled = true;
+  };
 }
 
 // ---------------- rendering ----------------
@@ -111,7 +147,8 @@ function render() {
 
   // pause: always available while something runs
   const pause = $("#pause");
-  pause.disabled = !(c.state === "online" && ["printing", "starting"].includes(phase));
+  const busy = S.printer.status && S.printer.status !== "free";   // the printer may be busy before we know the file
+  pause.disabled = !(c.state === "online" && (["printing", "starting"].includes(phase) || busy));
   pause.textContent = phase === "paused" ? "Paused" : "Pause";
   $("#light").disabled = c.state !== "online";
   $("#light").setAttribute("aria-pressed", String(S.printer.light === 1));
@@ -257,7 +294,8 @@ function setCamera(on) {
 let shownPhotoFor = null;
 function setView(v) {
   view = v;
-  for (const b of $$(".seg button")) b.setAttribute("aria-selected", String(b.dataset.view === v));
+  for (const b of $$(".seg button")) b.setAttribute("aria-pressed", String(b.dataset.view === v));
+  if (!scene) $("#cam-empty").hidden = v !== "3d";   // the "no WebGL" note belongs to the 3D view only
   $("#view3d").hidden = v !== "3d";
   setCamera(v === "cam");
 }
@@ -359,7 +397,7 @@ async function loadLibrary() {
     const r = f.report || {};
     const facts = [r.layers && `${r.layers} layers`, r.heightMm && `${r.heightMm} mm tall`, r.resinMl && `${r.resinMl} mL resin`, r.estimateMin && `about ${fmtMin(r.estimateMin)}`].filter(Boolean).join(", ");
     return `<li class="lib-item">
-      <img class="lib-thumb" src="/api/v1/files/${encodeURIComponent(f.name)}/preview.png" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+      <img class="lib-thumb" src="/api/v1/files/${encodeURIComponent(f.name)}/preview.png" alt="" loading="lazy">
       <div><p class="lib-name">${esc(f.name)}</p><p class="lib-meta">${esc(facts || mb(f.size))}${f.onPrinter ? ". On the printer." : ""}</p>
         <p class="lib-check ${r.bottomOk ? "ok" : "bad"}">${r.bottomOk ? `Bottom layers hold: ${r.bottomLayers} × ${r.bottomExposureS} s, lifting at ${r.bottomLiftMmS} mm/s` : esc((r.bottomWhy || ["can't check the bottom layers"]).join("; "))}</p></div>
       <div class="lib-actions"><button class="btn" data-print="${esc(f.name)}" type="button" ${busy ? "disabled" : ""}>${busy ? "Printer busy" : "Print this"}</button></div>
@@ -429,8 +467,8 @@ const holdStart = (e) => {
     hold.classList.remove("holding"); hold.disabled = true; hold.querySelector(".hold-label").textContent = "Starting";
     const preset = $("#approve-form").preset.value;
     try {
-      if (preset !== req.detail.preset) { await api(`/requests/${req.id}/deny`, {}); req = await api("/requests", { file: req.file, preset }); }
-      await api(`/requests/${req.id}/approve`, { ticked: $$("#ap-checklist input").map((b) => b.checked), typedName: $("#ap-typed").value });
+      // The chosen options go with the approval of this same request (Claude's request keeps its id).
+      await api(`/requests/${req.id}/approve`, { ticked: $$("#ap-checklist input").map((b) => b.checked), typedName: $("#ap-typed").value, preset });
       $("#approve").close("ok"); show("now");
     } catch (err) { $("#ap-error").hidden = false; $("#ap-error").textContent = err.message; hold.querySelector(".hold-label").textContent = "Hold to start"; syncHold(); }
   }, 1100);
@@ -532,3 +570,6 @@ $("#pairbar").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-pair]"); if (!b) return;
   try { await api(`/pair/${b.dataset.pair}/${b.dataset.allow ? "allow" : "deny"}`, {}); if (!$("#view-claude").hidden) loadAgents(); } catch (err) { flash(err.message); }
 });
+
+// A file without a preview picture: hide the empty frame (the CSP allows no inline handlers).
+$("#library").addEventListener("error", (e) => { if (e.target.matches?.(".lib-thumb")) e.target.style.visibility = "hidden"; }, true);

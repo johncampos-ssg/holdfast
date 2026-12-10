@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First public version.
+
+- Watch: live camera, progress, time left, resin temperature in °F, print settings, peel force, the part in 3D.
+- "Did it stick?": the printer's "finished" is never success; an end photo and a vat lock until a person answers.
+- Send: checked `.pp1` uploads (whole file, safe bottom layers, never overwrite), started only after a person ticks a
+  checklist and holds Start.
+- Time-lapses recorded by Holdfast, closing on the end photo.
+- First-run setup: LAN mode steps, check the printer's address, connect and remember it.
+- Owner PIN for a person's actions; pause never needs it.
+- Claude: an MCP server built into the bridge, and a Claude Code plugin with pairing by code, a skill and shortcuts.
+- Demo mode with a built-in pretend printer.

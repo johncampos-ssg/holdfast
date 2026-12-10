@@ -11,9 +11,9 @@ Plain HTML, CSS and JavaScript modules served by the bridge; no build step. thre
 Bridge: Node 24+, built-in modules only (node:sqlite, node:http). Chosen by the owner's brief: web app first, phone and desktop.
 
 ## Users
-One owner of an Anycubic Photon P1 resin printer, checking a print from a phone (often away from home, glancing
-between other things) or from a desktop next to the printer. Not technical. Later: other P1 owners who install it
-from GitHub.
+Owners of an Anycubic Photon P1 resin printer, checking a print from a phone (often away from home, glancing
+between other things) or from a desktop next to the printer. Many aren't technical. They install Holdfast from GitHub
+and may use Claude alongside it.
 
 ## Product Purpose
 Watch a resin print honestly and send prints safely, on the owner's own network. Success: the owner sees the camera,
@@ -26,17 +26,18 @@ raised plate, asks "Did it stick?", and locks the next start until a person answ
 decoded from the sliced file's own layers, growing in 3D as layers are reported.
 
 ## Operating Context
-- A home network; the phone reaches it through the router's Tailscale. One always-on bridge holds the printer's single
-  connection. Resin printing: bottom layers, peel force, vat film, wash and cure.
+- A home network, reached away from home through a private network such as Tailscale. One always-on bridge holds the
+  printer's single connection; the app and Claude both go through it. Resin printing: bottom layers, peel force, vat film, wash and cure.
 - Safety facts that are never switchable: a person approves every start; pause is always allowed; no file delete,
   firmware update or axis moves; uploads never overwrite or retry; weak bottom layers are refused unless the file name is typed.
 
 ## Capabilities and Constraints
-- Phase 1 (watch) and Phase 2 (send with approval) exist against the fake printer. Real-printer use waits for a
-  supervised long-connection test.
+- Watching, sending with approval, time-lapses, first-run setup and Claude (MCP and a Claude Code plugin) are built and
+  tested against the fake printer. Use on real printers is new.
 - Peel force has no known unit: shown raw.
 - Temperatures in °F.
-- Alerts (Web Push) need an https address. How that is served is still open.
+- Alerts (Web Push) need an https address: a private HTTPS proxy in front of the bridge.
+- A person's actions (approve, verdict, setup, keys) need the owner PIN once per device; pause never does.
 
 ## Brand Commitments
 - Name: Holdfast. No other brand name, maker name or person appears in the app or the repo.

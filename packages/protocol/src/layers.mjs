@@ -66,15 +66,18 @@ export function encodePw0(bits) {
  */
 export function buildModel(buf, { maxSlices = 220, maxCells = 110, cellMm = 0.5 } = {}) {
   const mach = machineOf(buf);
-  if (!mach?.resX || !mach?.resY) return null;
+  // Sizes come from inside the file, so they are untrusted: anything outside what a real printer could have is refused.
+  const ok = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+  if (!mach || !ok(mach.resX, 1, 32768) || !ok(mach.resY, 1, 32768) || !ok(mach.pxX, 0.001, 10) || !ok(mach.pxY, 0.001, 10)) return null;
   let paras = null;
   try { paras = JSON.parse(readEntry(buf, "layers_controller.conf").toString("utf8")).paras; } catch {}
-  if (!Array.isArray(paras) || !paras.length) return null;
-  const names = new Set(listEntries(buf).map((e) => e.name));
+  if (!Array.isArray(paras) || !paras.length || paras.length > 100000) return null;
+  const entries = listEntries(buf), names = new Set(entries.map((e) => e.name));
   const total = paras.length;
   const step = Math.max(1, Math.ceil(total / maxSlices));
   const csx = Math.max(1, Math.round(cellMm / mach.pxX)), csy = Math.max(1, Math.round(cellMm / mach.pxY));
   const gw = Math.ceil(mach.resX / csx), gh = Math.ceil(mach.resY / csy);
+  if (gw * gh > 4e6) return null;
 
   // Pass 1: one coarse grid per sampled layer (OR of the layers it stands for would be costlier; sampling is enough).
   const slices = [];
@@ -82,7 +85,7 @@ export function buildModel(buf, { maxSlices = 220, maxCells = 110, cellMm = 0.5 
     const n = `layer_images/layer_${L}.pw0Img`;
     if (!names.has(n)) { if (names.has(`layer_images/layer_${L}.pwszImg`)) return null; continue; }   // other encodings: not supported yet
     const g = new Uint8Array(gw * gh);
-    pw0IntoGrid(readEntry(buf, n), mach.resX, mach.resY, csx, csy, gw, g);
+    pw0IntoGrid(readEntry(buf, n, { entries }), mach.resX, mach.resY, csx, csy, gw, g);
     slices.push({ L, g });
   }
   if (!slices.length) return null;

@@ -39,8 +39,11 @@ export function bottomCheck(fileOrBuf) {
   const paras = layerSettings(buf);
   if (!paras) return ["can't read its layer settings (layers_controller.conf)"];
   let n = 0; while (n < paras.length && Number(paras[n].exposure_time) >= BOTTOM_S) n++;
-  const fast = paras.slice(0, Math.max(n, MIN_BOTTOM)).filter((x) => Number(x.zup_speed) > MAX_BOTTOM_LIFT);
+  const bottom = paras.slice(0, Math.max(n, MIN_BOTTOM));
+  const fast = bottom.filter((x) => Number(x.zup_speed) > MAX_BOTTOM_LIFT);
   const why = [];
+  // A missing or unreadable lift speed is not "safe": it is unknown.
+  if (bottom.some((x) => !(Number(x.zup_speed) > 0))) why.push("can't read the bottom layers' lift speed");
   if (n < MIN_BOTTOM) why.push(`only ${n} bottom layer${n === 1 ? "" : "s"} of ${BOTTOM_S}+ s (need ${MIN_BOTTOM}+; safe files use 6 x 30 s)`);
   if (fast.length) why.push(`bottom layers lift at up to ${Math.max(...fast.map((x) => Number(x.zup_speed)))} mm/s (need ${MAX_BOTTOM_LIFT} or less; safe files 0.67)`);
   return why;

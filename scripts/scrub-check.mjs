@@ -34,7 +34,7 @@ const PATTERNS = [
   ["API key", /\bsk-[A-Za-z0-9_-]{20,}\b/],
 ];
 // Made-up example addresses the setup page and its tests need ("like 192.168.1.50"). Exact matches only.
-const EXAMPLES = ["192.168.1.50", "192.168.1.5", "192.168.1.256", "10.0.0.7", "172.16.4.2", "172.31.255.1"];
+const EXAMPLES = ["192.168.1.50", "192.168.1.5", "192.168.1.2", "192.168.1.256", "192.168.01.5", "10.0.0.7", "10.1.2.3", "172.16.0.1", "172.16.4.2", "172.31.255.1", "100.64.0.1", "10.999.0.1"];
 const EXAMPLE_RE = new RegExp(`(?<!\\d|\\d\\.)(?:${EXAMPLES.map((e) => e.replace(/\./g, "\\.")).join("|")})(?!\\d|\\.\\d)`, "g");
 // The redaction code and its test must spell out the patterns they hide; they are checked for the denylist only.
 const PATTERN_EXEMPT = new Set(["packages/protocol/src/redact.mjs", "packages/protocol/test/redact.test.mjs", "scripts/scrub-check.mjs"]);
@@ -55,11 +55,34 @@ for (const f of files) {
   });
   for (const { re } of denyRes) if (re.test(f)) problems.push(`${f}: private denylist match in the file name`);
 }
+// Pictures can carry text (EXIF, PNG text chunks) that no line scan sees. Tracked PNGs may hold image data only.
+const PNG_OK = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "bKGD", "pHYs"]);
+for (const f of files.filter((x) => /\.png$/i.test(x))) {
+  const buf = fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f)) : null;
+  for (let p = 8; buf && p + 8 <= buf.length;) {
+    const len = buf.readUInt32BE(p), type = buf.toString("latin1", p + 4, p + 8);
+    if (!PNG_OK.has(type)) { problems.push(`${f}: picture carries a ${type} chunk (text or metadata); strip it`); break; }
+    p += 12 + len;
+  }
+}
+
 if (process.argv.includes("--history")) {
-  let log = "";
-  try { log = execFileSync("git", ["log", "--format=%B"], { cwd: root, encoding: "utf8" }); } catch {}
-  for (const { re } of denyRes) if (re.test(log)) problems.push("commit history: private denylist match");
-  for (const [what, re] of PATTERNS) if (re.test(log)) problems.push(`commit history: ${what}`);
+  const git = (...args) => { try { return execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 256e6 }); } catch { return ""; } };
+  // Every commit on every branch and tag: messages, and the names and emails of authors and committers.
+  const log = git("log", "--all", "--format=%an%n%ae%n%cn%n%ce%n%B");
+  for (const { re } of denyRes) if (re.test(log)) problems.push("commit history: private denylist match (a message, or an author or committer name/email)");
+  for (const [what, re] of PATTERNS) if (re.test(log.replace(EXAMPLE_RE, "[example]"))) problems.push(`commit history: ${what}`);
+  // Every version of every file ever committed, not just today's: something removed later is still public history.
+  const blobs = new Map();
+  for (const line of git("rev-list", "--all", "--objects").split("\n")) { const [sha, ...name] = line.split(" "); if (sha && name.length) blobs.set(sha, name.join(" ")); }
+  for (const [sha, name] of blobs) {
+    if (git("cat-file", "-t", sha).trim() !== "blob") continue;
+    if (/\.(pp1|pwmx|pwma|ctb|goo|stl|3mf|step)$/i.test(name)) { problems.push(`history: ${name}: print or model file`); continue; }
+    if (/\.(woff2?|ttf|png|jpg|ico)$/i.test(name) || name.startsWith("packages/web/vendor/")) continue;
+    const text = git("cat-file", "-p", sha);
+    for (const { re } of denyRes) if (re.test(text)) problems.push(`history: an old version of ${name}: private denylist match`);
+    if (!PATTERN_EXEMPT.has(name)) for (const [what, re] of PATTERNS) if (re.test(text.replace(EXAMPLE_RE, "[example]"))) problems.push(`history: an old version of ${name}: ${what}`);
+  }
 }
 
 if (problems.length) {

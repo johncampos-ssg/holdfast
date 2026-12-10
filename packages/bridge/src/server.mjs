@@ -2,12 +2,15 @@
 // Only private-network callers are answered (loopback, home network, Tailscale). No CORS. Host and Origin are
 // checked on every request (stops DNS rebinding and cross-site requests).
 import http from "node:http";
+import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sendFileWithRanges } from "./timelapse.mjs";
 import { Agents, Pairings, createMcp } from "./mcp.mjs";
 import { fileReport } from "./send.mjs";
+import { Owner } from "./owner.mjs";
+import { pushEndpointOk } from "./push.mjs";
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -15,19 +18,28 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
   ".woff2": "font/woff2", ".ttf": "font/ttf", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8" };
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-const v4 = (a) => (a || "").replace(/^::ffff:/, "");
+/** Is this a literal private or loopback IP address? Names are never private, however they start ("127.evil.example"). */
 export function isPrivateCaller(addr) {
-  const a = v4(addr);
-  if (a === "::1" || a.startsWith("127.")) return true;
-  const m = a.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/); if (!m) return /^f[cd][0-9a-f]{2}:/i.test(a) || /^fe80:/i.test(a);
-  const [o1, o2] = [Number(m[1]), Number(m[2])];
-  return o1 === 10 || (o1 === 172 && o2 >= 16 && o2 <= 31) || (o1 === 192 && o2 === 168) || (o1 === 100 && o2 >= 64 && o2 <= 127);
+  const a = String(addr || "").toLowerCase().replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, "");
+  if (net.isIPv4(a)) {
+    const [o1, o2] = a.split(".").map(Number);
+    return o1 === 127 || o1 === 10 || (o1 === 172 && o2 >= 16 && o2 <= 31) || (o1 === 192 && o2 === 168) || (o1 === 100 && o2 >= 64 && o2 <= 127);
+  }
+  if (net.isIPv6(a)) return a === "::1" || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
+  return false;
+}
+/** The host part of a Host header ("[::1]:8765" -> "::1", "box:8765" -> "box"), or null if it's malformed. */
+export function hostOf(h) {
+  const s = String(h || "").toLowerCase();
+  const m = /^\[([0-9a-f:.]+)\](?::\d{1,5})?$/.exec(s) || /^([a-z0-9.-]+)(?::\d{1,5})?$/.exec(s);
+  return m ? m[1] : null;
 }
 
 /** ctx: { model, link, camera, store, lib, requests, push, config, log, endPhoto } */
 export function createServer(ctx) {
   const { model, link, camera, store, lib, requests, config } = ctx;
-  const agents = new Agents(store), pairings = new Pairings(agents, model), mcp = createMcp(ctx);
+  const agents = new Agents(store), pairings = new Pairings(agents, model), mcp = createMcp(ctx), owner = new Owner(store, { demo: !!config.demo });
+  let uploading = 0;   // file uploads are held in memory while checked: one at a time
   const sse = new Set();
   const broadcast = (event, data) => { const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const r of sse) r.write(line); };
   model.on("change", (snap) => broadcast("state", { ...snap, peel: undefined, tempHistory: undefined }));
@@ -35,11 +47,13 @@ export function createServer(ctx) {
   model.on("alert", (a) => broadcast("alert", a));
   setInterval(() => { for (const r of sse) r.write(": keepalive\n\n"); }, 20000).unref();
 
+  // DNS rebinding guard: the browser must have asked for this bridge by a literal private address, "localhost", or a
+  // name the owner listed with --host. Anything else (a website's own name pointed at us) is refused.
   const allowedHost = (h) => {
-    if (!h) return false;
-    const host = h.replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
-    return host === "localhost" || host === "127.0.0.1" || host === "::1" || (config.hosts || []).includes(host) || isPrivateCaller(host);
+    const host = hostOf(h);
+    return !!host && (host === "localhost" || (config.hosts || []).includes(host) || isPrivateCaller(host));
   };
+  const decode = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
 
   const json = (res, code, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(code, { "Content-Type": "application/json", "Content-Length": b.length, "Cache-Control": "no-store" }); res.end(b); };
   const fail = (res, code, message) => json(res, code, { error: message });
@@ -51,7 +65,8 @@ export function createServer(ctx) {
   const jsonBody = async (req) => { const b = await body(req); if (!b.length) return {}; try { return JSON.parse(b); } catch { throw new Error("Bad JSON."); } };
 
   function serveStatic(req, res, p) {
-    let rel = decodeURIComponent(p.split("?")[0]);
+    let rel = decode(p.split("?")[0]);
+    if (rel == null) { res.writeHead(400); return res.end(); }
     if (rel === "/" || rel === "") rel = "/index.html";
     const full = path.resolve(WEB, "." + rel);
     if (!full.startsWith(WEB + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
@@ -67,7 +82,16 @@ export function createServer(ctx) {
   }
 
   const routes = [];
-  const route = (method, pattern, fn, { write = false, agent = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), fn, write, agent });
+  // write: needs the app's own Origin (stops other websites). agent: an agent key works too. person: also needs the owner's
+  // session (the PIN, once per device), because any program can fake an Origin header.
+  const route = (method, pattern, fn, { write = false, agent = false, person = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), fn, write, agent, person });
+
+  // ---- the owner (a person) ----
+  route("GET", "/api/v1/owner", (req, res) => json(res, 200, { pinSet: owner.pinSet, signedIn: owner.isOwner(req.headers.cookie), demo: !!config.demo }));
+  for (const [act, fn] of [["pin", (pin) => owner.setPin(pin)], ["unlock", (pin) => owner.unlock(pin)]]) route("POST", `/api/v1/owner/${act}`, async (req, res) => {
+    try { const token = fn((await jsonBody(req)).pin); res.setHeader("Set-Cookie", owner.cookie(token)); store.event("owner", act === "pin" ? "Owner PIN set" : "Owner signed in on a device"); json(res, 200, { ok: true }); }
+    catch (e) { fail(res, 400, e.message); }
+  }, { write: true });
 
   // ---- live state ----
   route("GET", "/api/v1/health", (req, res) => json(res, 200, { ok: true, connection: model.s.connection.state, phase: model.s.phase }));
@@ -75,7 +99,8 @@ export function createServer(ctx) {
   route("GET", "/api/v1/events", (req, res) => {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     res.write(`retry: 3000\nevent: state\ndata: ${JSON.stringify(model.snapshot())}\n\n`);
-    sse.add(res); req.on("close", () => sse.delete(res));
+    if (sse.size >= 30) return res.end();   // plenty for a household; stops a runaway page from holding sockets
+    sse.add(res); req.on("close", () => sse.delete(res)); res.on("error", () => sse.delete(res));
   });
   route("GET", "/api/v1/events/log", (req, res) => json(res, 200, store.events(60)));
 
@@ -104,12 +129,12 @@ export function createServer(ctx) {
     const { currentTaskId } = await import("../../protocol/src/index.mjs");
     const r = await link.run(async (s) => { const taskid = await currentTaskId(s); return s.control("print", "print", action, taskid != null ? { taskid } : null); });
     store.event(action, `${action === "stop" ? "Stopped" : "Resumed"} from the app`); json(res, 200, { state: r.state, code: r.code });
-  }, { write: true });
+  }, { write: true, person: true });
 
   // ---- setup ----
   const reply = (res, r) => (r.error ? fail(res, r.status, r.error) : json(res, r.status, r.result));
-  route("POST", "/api/v1/setup/check", async (req, res) => reply(res, await ctx.setup.check((await jsonBody(req)).address)), { write: true });
-  route("POST", "/api/v1/setup/printer", async (req, res) => reply(res, await ctx.setup.use((await jsonBody(req)).address)), { write: true });
+  route("POST", "/api/v1/setup/check", async (req, res) => reply(res, await ctx.setup.check((await jsonBody(req)).address)), { write: true, person: true });
+  route("POST", "/api/v1/setup/printer", async (req, res) => reply(res, await ctx.setup.use((await jsonBody(req)).address)), { write: true, person: true });
 
   // ---- connection ----
   route("POST", "/api/v1/connection/release", async (req, res) => {
@@ -119,9 +144,9 @@ export function createServer(ctx) {
     link.releaseFor(minutes); store.set("release", { until });   // remembered, so a restart doesn't knock the other app off
     store.event("release", minutes ? `Disconnected for ${minutes} min` : "Disconnected until reconnected");
     json(res, 200, { until });
-  }, { write: true });
-  route("POST", "/api/v1/connection/return", (req, res) => { store.set("release", null); link.endRelease(); json(res, 200, { ok: true }); }, { write: true });
-  route("POST", "/api/v1/connection/retry", (req, res) => { link.retryNow(); json(res, 200, { ok: true }); }, { write: true });
+  }, { write: true, person: true });
+  route("POST", "/api/v1/connection/return", (req, res) => { store.set("release", null); link.endRelease(); json(res, 200, { ok: true }); }, { write: true, person: true });
+  route("POST", "/api/v1/connection/retry", (req, res) => { link.retryNow(); json(res, 200, { ok: true }); }, { write: true, person: true });
   route("POST", "/api/v1/refresh", (req, res) => { link.refreshAll(); json(res, 200, { ok: true }); }, { write: true });
 
   // ---- files ----
@@ -133,16 +158,18 @@ export function createServer(ctx) {
   });
   route("POST", "/api/v1/files", async (req, res) => {
     const name = new URL(req.url, "http://x").searchParams.get("name") || "";
-    const buf = await body(req, 600e6);
+    if (uploading) return fail(res, 429, "Another file is being added. Try again in a moment.");
+    uploading++;
+    let buf; try { buf = await body(req, 600e6); } finally { uploading--; }
     try { json(res, 200, lib.add(name, buf)); } catch (e) { fail(res, 400, e.message); }
   }, { write: true, agent: true });
   route("GET", "/api/v1/files/:name/preview.png", (req, res, p) => {
-    const png = lib.preview(decodeURIComponent(p.name));
+    const png = lib.preview(decode(p.name));
     if (!png) return fail(res, 404, "No preview.");
     res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" }); res.end(png);
   });
   route("GET", "/api/v1/files/:name/model.bin", (req, res, p) => {
-    const bin = lib.modelFor(decodeURIComponent(p.name));
+    const bin = lib.modelFor(decode(p.name));
     if (!bin) return fail(res, 404, "No 3D model for this file.");
     res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Encoding": "gzip", "Cache-Control": "public, max-age=3600", "Content-Length": bin.length }); res.end(bin);
   });
@@ -155,8 +182,8 @@ export function createServer(ctx) {
   route("GET", "/api/v1/requests/:id", (req, res, p) => { const r = requests.get(p.id); return r ? json(res, 200, r) : fail(res, 404, "No such request."); });
   route("POST", "/api/v1/requests/:id/approve", async (req, res, p) => {
     const b = await jsonBody(req);
-    try { json(res, 200, await requests.approve(p.id, { ticked: b.ticked || [], typedName: b.typedName || "" })); } catch (e) { fail(res, 409, e.message); }
-  }, { write: true });
+    try { json(res, 200, await requests.approve(p.id, { ticked: b.ticked || [], typedName: b.typedName || "", preset: b.preset })); } catch (e) { fail(res, 409, e.message); }
+  }, { write: true, person: true });
   route("POST", "/api/v1/requests/:id/deny", (req, res, p) => { try { json(res, 200, requests.deny(p.id)); } catch (e) { fail(res, 409, e.message); } }, { write: true });
 
   // ---- history, verdict, vat ----
@@ -176,8 +203,8 @@ export function createServer(ctx) {
   route("POST", "/api/v1/verdict", async (req, res) => {
     const { verdict } = await jsonBody(req);
     try { model.verdict(verdict); json(res, 200, { phase: model.s.phase, vatLock: model.s.vatLock }); } catch (e) { fail(res, 400, e.message); }
-  }, { write: true });
-  route("POST", "/api/v1/vat/checked", (req, res) => { model.vatChecked(); json(res, 200, { vatLock: model.s.vatLock }); }, { write: true });
+  }, { write: true, person: true });
+  route("POST", "/api/v1/vat/checked", (req, res) => { try { model.vatChecked(); json(res, 200, { vatLock: model.s.vatLock }); } catch (e) { fail(res, 409, e.message); } }, { write: true, person: true });
   route("POST", "/api/v1/end-photo", async (req, res) => {
     try { json(res, 200, await ctx.endPhoto(model.s.lastPrint?.id ?? null, { wait: 0 })); } catch (e) { fail(res, 503, e.message); }
   }, { write: true });
@@ -186,7 +213,8 @@ export function createServer(ctx) {
   route("GET", "/api/v1/push/key", (req, res) => json(res, 200, { publicKey: ctx.push.publicKey }));
   route("POST", "/api/v1/push/subscribe", async (req, res) => {
     const { subscription, label } = await jsonBody(req);
-    if (!subscription?.endpoint?.startsWith("https://") || !subscription?.keys?.p256dh || !subscription?.keys?.auth) return fail(res, 400, "Bad subscription.");
+    if (!pushEndpointOk(subscription?.endpoint) || !subscription?.keys?.p256dh || !subscription?.keys?.auth) return fail(res, 400, "Bad subscription.");
+    if (store.pushSubs().length >= 20 && !store.pushSubs().some((s) => s.endpoint === subscription.endpoint)) return fail(res, 409, "Alerts are already on for 20 devices. Remove one first.");
     store.addPushSub(subscription, String(label || "").slice(0, 60)); json(res, 200, { ok: true });
   }, { write: true });
   route("POST", "/api/v1/push/test", async (req, res) => json(res, 200, await ctx.push.send({ title: "Holdfast", body: "Alerts work on this device.", tag: "test" })), { write: true });
@@ -196,20 +224,25 @@ export function createServer(ctx) {
   route("POST", "/api/v1/agents", async (req, res) => {
     const { label } = await jsonBody(req);
     const out = agents.create(label); store.event("agent", `Key made for ${out.agent.label}`); json(res, 200, out);
-  }, { write: true });
-  route("POST", "/api/v1/agents/:id/remove", (req, res, p) => (agents.remove(p.id) ? json(res, 200, { ok: true }) : fail(res, 404, "No such key.")), { write: true });
+  }, { write: true, person: true });
+  route("POST", "/api/v1/agents/:id/remove", (req, res, p) => (agents.remove(p.id) ? json(res, 200, { ok: true }) : fail(res, 404, "No such key.")), { write: true, person: true });
 
   // Pairing: Claude (the plugin) asks; the owner sees the same code in the app and allows it. No key is ever typed.
-  route("POST", "/api/v1/pair", async (req, res) => { try { json(res, 200, pairings.start((await jsonBody(req)).label)); } catch (e) { fail(res, 429, e.message); } });
-  route("GET", "/api/v1/pair/:id", (req, res, p) => json(res, 200, pairings.poll(p.id, new URL(req.url, "http://x").searchParams.get("poll"))));
+  route("POST", "/api/v1/pair", async (req, res) => {
+    if (req.headers.origin && !req.sameOrigin) return fail(res, 403, "Cross-site requests are refused.");   // a web page can't spam pairing prompts
+    try { json(res, 200, pairings.start((await jsonBody(req)).label)); } catch (e) { fail(res, 429, e.message); }
+  });
+  route("GET", "/api/v1/pair/:id", (req, res, p) => json(res, 200, pairings.poll(p.id, req.headers["x-holdfast-poll"])));
   for (const [act, allow] of [["allow", true], ["deny", false]]) route("POST", `/api/v1/pair/:id/${act}`, (req, res, p) => {
     try { const r = pairings.decide(p.id, allow); store.event("agent", `${allow ? "Allowed" : "Refused"} ${r.label}`); json(res, 200, r); } catch (e) { fail(res, 409, e.message); }
-  }, { write: true });
+  }, { write: true, person: true });
 
   // Check a file Claude sends from its own computer, without keeping it.
   route("POST", "/api/v1/files/check", async (req, res) => {
     const name = new URL(req.url, "http://x").searchParams.get("name") || "file.pp1";
-    try { json(res, 200, fileReport(await body(req, 600e6), name)); } catch (e) { fail(res, 400, e.message); }
+    if (uploading) return fail(res, 429, "Another file is being checked. Try again in a moment.");
+    uploading++;
+    try { json(res, 200, fileReport(await body(req, 600e6), name)); } catch (e) { fail(res, 400, e.message); } finally { uploading--; }
   }, { write: true, agent: true });
 
   async function handleMcp(req, res, sameOrigin) {
@@ -221,7 +254,9 @@ export function createServer(ctx) {
     if (!agent && req.headers.authorization) { res.setHeader("WWW-Authenticate", 'Bearer realm="holdfast"'); return fail(res, 401, "Holdfast no longer accepts this key. Connect Claude again."); }
     let msg;
     try { msg = JSON.parse(await body(req, 1e6)); } catch { return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
-    const [code, out] = await mcp(msg, { host: req.headers.host, agent });
+    // Links Claude gives the owner use https when a local HTTPS proxy (tailscale serve, Caddy) sits in front of us.
+    const proto = req.headers["x-forwarded-proto"] === "https" && isPrivateCaller(req.socket.remoteAddress) && /^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress) ? "https" : "http";
+    const [code, out] = await mcp(msg, { host: req.headers.host, agent, proto });
     if (!out) { res.writeHead(code); return res.end(); }
     json(res, code, out);
   }
@@ -246,13 +281,20 @@ export function createServer(ctx) {
         req.agent = !sameOrigin && r.agent ? agents.check(req.headers.authorization) : null;
         if (!sameOrigin && !req.agent) return fail(res, 403, r.agent ? "Writes need the Holdfast app itself, or an agent token." : "Writes must come from the Holdfast app itself.");
       }
-      await r.fn(req, res, url.pathname.match(r.re).groups || {});
+      if (r.person) {
+        if (req.headers.authorization) return fail(res, 403, "Agent keys can't do this. Only a person in the Holdfast app can.");
+        if (!owner.isOwner(req.headers.cookie)) return json(res, 401, { error: owner.pinSet ? "Enter your owner PIN to do this." : "Choose an owner PIN first.", code: "owner", pinSet: owner.pinSet });
+      }
+      req.sameOrigin = sameOrigin;
+      const params = url.pathname.match(r.re).groups || {};
+      if (Object.values(params).some((v) => decode(v) == null)) return fail(res, 400, "Bad address.");
+      await r.fn(req, res, params);
     } catch (e) {
       ctx.log?.(`request ${req.method} ${req.url.split("?")[0]} failed: ${e.message}`);
       if (!res.headersSent) fail(res, e.message.includes("offline") ? 503 : 500, e.message);
       else try { res.end(); } catch {}
     }
   });
-  server.requestTimeout = 0;   // uploads of large files and long-lived streams
+  server.requestTimeout = 15 * 60000;   // a 600 MB upload over slow Wi-Fi; responses (camera, events) are not limited by this
   return server;
 }

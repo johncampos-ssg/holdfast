@@ -60,11 +60,11 @@
         <video class="slab-view slab-photo" id="replay" playsinline muted loop controls preload="none" hidden></video>
         <div class="slab-empty" id="cam-empty" hidden></div>
         <div class="slab-controls">
-          <div class="seg" role="tablist" aria-label="View">
-            <button role="tab" aria-selected="true" data-view="3d" type="button">3D</button>
-            <button role="tab" aria-selected="false" data-view="cam" type="button">Live</button>
-            <button role="tab" aria-selected="false" data-view="photo" type="button" hidden>Photo</button>
-            <button role="tab" aria-selected="false" data-view="replay" type="button" hidden>Replay</button>
+          <div class="seg" role="group" aria-label="View">
+            <button aria-pressed="true" data-view="3d" type="button">3D</button>
+            <button aria-pressed="false" data-view="cam" type="button">Live</button>
+            <button aria-pressed="false" data-view="photo" type="button" hidden>Photo</button>
+            <button aria-pressed="false" data-view="replay" type="button" hidden>Replay</button>
           </div>
           <button class="chip" id="light" type="button" aria-pressed="false" disabled>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5a5 5 0 0 0-3 9v2h6v-2a5 5 0 0 0-3-9Zm-2 13h4v1.5H8z"/></svg><span>Light</span>
@@ -132,7 +132,7 @@
       <p>Add a sliced <b>.pp1</b> file. Holdfast checks it, keeps a copy, and shows you the part in 3D. Nothing starts until you approve it here.</p>
     </div>
     <label class="drop" id="drop">
-      <input type="file" id="file-input" accept=".pp1" hidden>
+      <input type="file" id="file-input" class="sr" accept=".pp1">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12-4.5 4.5M12 3l4.5 4.5M4 15v4.5h16V15"/></svg>
       <span class="drop-main">Choose a .pp1 file</span>
       <span class="drop-sub">or drop it here</span>
@@ -254,6 +254,24 @@
     <p class="empty" id="history-empty" hidden>No prints yet. Every print Holdfast watches lands here, with its end photo and your answer.</p>
   </section>
 </main>
+
+<dialog class="pin" id="pin-dlg" aria-labelledby="pin-h">
+  <form method="dialog" id="pin-form" novalidate>
+    <h2 id="pin-h">Enter your owner PIN</h2>
+    <p id="pin-why">Starting prints, answering "Did it stick?" and changing settings need the owner's PIN, once on each device. Claude never gets it.</p>
+    <label for="pin-1" id="pin-1-label">PIN</label>
+    <input id="pin-1" type="password" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[0-9]*">
+    <div id="pin-2-wrap" hidden>
+      <label for="pin-2">Type it again</label>
+      <input id="pin-2" type="password" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[0-9]*">
+    </div>
+    <p class="form-error" id="pin-error" role="alert" hidden></p>
+    <div class="ap-actions">
+      <button class="btn btn-quiet" value="cancel" type="submit" formnovalidate>Cancel</button>
+      <button class="btn" id="pin-ok" value="ok" type="submit">Continue</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog class="approve" id="approve" aria-labelledby="approve-h">
   <form method="dialog" class="approve-inner" id="approve-form">

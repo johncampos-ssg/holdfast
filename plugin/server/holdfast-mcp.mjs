@@ -45,9 +45,12 @@ async function bridge(method, params, { key = conf.key, url = conf.url } = {}) {
 }
 const unreachable = () => text(`Can't reach Holdfast at ${conf.url}. Check that the computer running Holdfast is on and on the same network (or Tailscale), then try again.`, true);
 
+// "192.168.1.50" -> http://192.168.1.50:8765. An https address (a tailscale serve or Caddy proxy) is kept as given.
 function normalize(address) {
-  const a = String(address || "").trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+  const raw = String(address || "").trim(), https = /^https:\/\//i.test(raw);
+  const a = raw.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
   if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(a)) throw new Error("Give Holdfast's address like 192.168.1.50:8765.");
+  if (https) return `https://${a}`;
   return `http://${/:\d+$/.test(a) ? a : `${a}:8765`}`;
 }
 
@@ -69,7 +72,7 @@ async function connect({ address }) {
     const t0 = Date.now();
     while (Date.now() - t0 < 60000) {
       let j;
-      try { j = await (await fetch(`${pending.url}/api/v1/pair/${pending.id}?poll=${encodeURIComponent(pending.poll)}`, { signal: AbortSignal.timeout(6000) })).json(); }
+      try { j = await (await fetch(`${pending.url}/api/v1/pair/${pending.id}`, { headers: { "X-Holdfast-Poll": pending.poll }, signal: AbortSignal.timeout(6000) })).json(); }
       catch { return text(`Lost contact with Holdfast at ${pending.url}. Try again in a moment.`, true); }
       if (j.status === "allowed") {
         conf = { url: pending.url, key: j.key }; pending = null; save();
@@ -95,8 +98,11 @@ async function connect({ address }) {
 // add_file and check_file: when the path is on this computer, read it here and send the bytes to the bridge.
 async function localFile(name, args) {
   const p = args?.path;
-  if (typeof p !== "string" || !path.isAbsolute(p) || !fs.existsSync(p)) return null;   // not here: let the bridge try
+  if (typeof p !== "string" || !path.isAbsolute(p)) return text("Give the full path to the .pp1 file on this computer.", true);
   if (!/\.pp1$/i.test(p)) return text("That isn't a .pp1 file.", true);
+  let st; try { st = fs.statSync(p); } catch { return text(`There's no file at ${p} on this computer.`, true); }
+  if (!st.isFile()) return text(`${p} isn't a file.`, true);
+  if (st.size > 600e6) return text("That file is over 600 MB, more than any real print needs. Check it's the right file.", true);
   const buf = fs.readFileSync(p), fileName = args.name || path.basename(p);
   const route = name === "add_file" ? "files" : "files/check";
   const r = await fetch(`${conf.url}/api/v1/${route}?name=${encodeURIComponent(fileName)}`, { method: "POST", headers: { Authorization: `Bearer ${conf.key}`, "Content-Type": "application/octet-stream" }, body: buf, signal: AbortSignal.timeout(300000) });
@@ -111,7 +117,7 @@ async function callTool(name, args) {
   if (name === "connect_holdfast") return connect(args || {});
   if (!conf.url || !conf.key) return text("Claude isn't connected to Holdfast yet. Ask the owner for the address on Holdfast's Connect Claude page and call connect_holdfast.", true);
   try {
-    if (name === "add_file" || name === "check_file") { const r = await localFile(name, args); if (r) return r; }
+    if (name === "add_file" || name === "check_file") return await localFile(name, args);   // always from this computer
     return await bridge("tools/call", { name, arguments: args || {} });
   } catch (e) {
     if (e.code === 401) { conf.key = null; save(); return text("Holdfast no longer accepts this Claude (its key was removed in the app). Call connect_holdfast to connect again.", true); }

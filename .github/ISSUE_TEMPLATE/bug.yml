@@ -1,0 +1,33 @@
+name: Something isn't working
+description: Holdfast did something wrong or unexpected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Please **don't paste your printer's address, serial number, or any keys** here. Holdfast's logs hide them already.
+        For security problems, use the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it happen?
+      description: Steps, ideally in demo mode (--demo).
+  - type: input
+    id: version
+    attributes:
+      label: Holdfast version or commit
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [The app on a phone, The app on a computer, Claude, The bridge itself, Demo mode]
+  - type: input
+    id: firmware
+    attributes:
+      label: Printer model and firmware (if a real printer)

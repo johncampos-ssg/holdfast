@@ -23,10 +23,11 @@ import { Library, Requests } from "./send.mjs";
 import { vapidKeys, pushAll } from "./push.mjs";
 import { createServer, isPrivateCaller } from "./server.mjs";
 import { Timelapse } from "./timelapse.mjs";
+import { addressProblem, checkPrinter } from "./setup.mjs";
 
 const { values: a } = parseArgs({ options: {
   demo: { type: "boolean" }, printer: { type: "string" }, listen: { type: "string" }, port: { type: "string" },
-  data: { type: "string" }, host: { type: "string", multiple: true }, "demo-speed": { type: "string" },
+  data: { type: "string" }, host: { type: "string", multiple: true }, "demo-speed": { type: "string" }, "reset-pin": { type: "boolean" },
 } });
 const defaultData = () => process.platform === "darwin" ? path.join(os.homedir(), "Library/Application Support/Holdfast") : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local/share"), "holdfast");
 const config = {
@@ -49,6 +50,8 @@ if (!["127.0.0.1", "::1", "localhost"].includes(config.listen) && !isPrivateCall
 fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(path.join(config.dataDir, "photos"), { recursive: true });
 const store = openStore(config.dataDir);
+// Forgot the owner PIN? Whoever can run the bridge can clear it; the app then asks for a new one.
+if (a["reset-pin"]) { store.set("owner", { pin: null, sessions: [] }); console.log("Owner PIN cleared. Start Holdfast again and choose a new one in the app."); process.exit(0); }
 
 // ---- the printer (or the fake one) ----
 // Where the address comes from: --printer (or HOLDFAST_PRINTER), else the one saved by the setup page.
@@ -65,7 +68,10 @@ if (config.demo) {
   log(`demo mode: fake printer on 127.0.0.1 (http ${httpPort}, camera ${cameraPort})`);
 } else {
   const saved = store.get("printer") ?? (legacy()?.ip ? { ip: legacy().ip } : null);
-  if (config.printer) { ip = config.printer; if (saved?.ip !== ip) store.set("printer", { ip, at: Date.now(), from: "command line" }); }
+  if (config.printer) {
+    const why = addressProblem(config.printer, { allowLoopback: true });
+    if (why) { console.error(`--printer: ${why}`); process.exit(2); }
+    ip = config.printer; if (saved?.ip !== ip) store.set("printer", { ip, at: Date.now(), from: "command line" }); }
   else ip = saved?.ip ?? null;
   if (!ip) log("no printer set up yet: open the app to connect one");
   // For tests against the fake printer only (it listens on random ports).
@@ -86,7 +92,7 @@ link.on("message", (msg) => model.onMessage(msg));
 link.on("dropped", (why) => log("printer dropped the connection:", why));
 const camera = new Camera({ link, model, port: cameraPort, log });
 const lib = new Library(config.dataDir, store, model);
-const timelapse = new Timelapse({ dir: config.dataDir, camera, model, store, log, buildDelayMs: config.demo ? 15000 : envMs("HOLDFAST_TIMELAPSE_DELAY_MS") ?? 60000 });
+const timelapse = new Timelapse({ dir: config.dataDir, camera, model, store, log });
 const requests = new Requests(store, model, link, lib, { log, watchMs: Number(process.env.HOLDFAST_START_WATCH_MS) || undefined });
 const keys = vapidKeys(store);
 const push = { publicKey: keys.publicKey, send: (p) => pushAll(store, p, { subject: config.pushSubject, log }) };
@@ -114,13 +120,14 @@ async function endPhoto(printId, { wait = 45000 } = {}) {
 model.on("finished", async ({ printId, file }) => {
   let photo = null;
   try { photo = (await endPhoto(printId, { wait: config.demo ? 3000 : 45000 })).photo; } catch (e) { log("end photo failed:", e.message); }
+  // The time-lapse is built after the end photo, so it can close on it.
+  timelapse.build(printId).catch((e) => log(`time-lapse failed: ${e.message}`));
   push.send({ title: "Did it stick?", body: `${file}: the printer says finished. That isn't the same thing. Look at the photo.`, tag: "finished", url: "/", urgent: true, ...(photo && { image: `/api/v1/prints/${printId}/photo.jpg` }) });
 });
 const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you", "agent-ask": "Claude is asking", pair: "Claude wants to connect" };
 model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KINDS[al.kind], body: al.text, tag: al.kind, url: "/" }); });
 
 // ---- setup: check an address, then use it ----
-const { addressProblem, checkPrinter } = await import("./setup.mjs");
 const allowLoopback = process.env.HOLDFAST_ALLOW_LOOPBACK_PRINTER === "1";   // tests against the fake printer only
 let checking = false;
 const setup = {
@@ -176,7 +183,7 @@ if (demoLoop) {
 
 const shutdown = async (sig) => {
   log(`stopping (${sig})`);
-  camera.shutdown();
+  camera.shutdown({ force: true });
   await link.stop();
   server.close();
   await fake?.close();

@@ -55,7 +55,8 @@ export class Library {
     fs.mkdirSync(path.join(dir, "files"), { recursive: true });
     fs.mkdirSync(path.join(dir, "models"), { recursive: true });
   }
-  filePath(name) { return path.join(this.dir, "files", name); }
+  /** A library file's path. Only plain names are accepted, so nothing outside the library folder can be reached. */
+  filePath(name) { if (!SAFE_NAME.test(String(name))) throw new Error("Not a library file name."); return path.join(this.dir, "files", name); }
   modelPath(md5) { return path.join(this.dir, "models", `${md5}.bin.gz`); }
 
   /** Save an uploaded file (bytes) under a plain name. Never overwrites an existing file. */
@@ -85,9 +86,10 @@ export class Library {
     return this.store.uploads().map((u) => ({ name: u.name, size: u.size, md5: u.md5, at: u.at, onPrinter: !!u.good, report: JSON.parse(u.report || "null"), local: !!u.local_path && fs.existsSync(u.local_path) }));
   }
   get(name) { const u = this.store.upload(name); return u && { ...u, report: JSON.parse(u.report || "null") }; }
-  preview(name) { try { return previewPng(fs.readFileSync(this.filePath(name))); } catch { return null; } }
+  preview(name) { try { return this.store.upload(name) ? previewPng(fs.readFileSync(this.filePath(name))) : null; } catch { return null; } }
   /** The 3D model for a file name (library file, or the running job's file if we have it). */
   modelFor(name) {
+    if (!SAFE_NAME.test(String(name))) return null;
     const u = this.store.upload(name);
     if (!u) return null;
     const mp = this.ensureModel(name, null, u.md5);
@@ -155,9 +157,11 @@ export class Requests {
    * A person approves. Checks again, right now: not expired, used once, every box ticked, vat lock off, same file,
    * printer free. Then sends the file if needed and starts it, exactly once.
    */
-  async approve(id, { ticked = [], typedName = "" } = {}) {
+  async approve(id, { ticked = [], typedName = "", preset } = {}) {
     const r = this.get(id);
     if (!r) throw new Error("No such request.");
+    // One start at a time: while an approved start is still sending or starting, nothing else may go.
+    if (this.running) throw new Error("Another start is still under way. Wait for it to finish.");
     if (r.status !== "pending") throw new Error(`This request is already ${r.status}.`);
     if (Date.now() - r.createdAt > REQUEST_TTL) { r.status = "expired"; this.store.saveRequest(r); throw new Error("This request expired. Ask again."); }
     if (ticked.length !== CHECKLIST.length || !CHECKLIST.every((c, i) => ticked[i] === true)) throw new Error("Tick every line of the checklist first.");
@@ -170,9 +174,14 @@ export class Requests {
       const now = crypto.createHash("md5").update(fs.readFileSync(u.local_path)).digest("hex");
       if (now !== r.detail.md5 || u.md5 !== r.detail.md5) throw new Error("The file changed since the request. Ask again.");
     }
+    if (preset !== undefined) {   // the person chose the print options on the same request (Claude's stays the same id)
+      if (!["safe", "smart"].includes(preset)) throw new Error("preset must be safe or smart");
+      r.detail = { ...r.detail, preset };
+    }
     r.status = "approved"; r.decidedAt = Date.now(); this.store.saveRequest(r); this.syncPending();
     this.model.alert("approved", `Start approved: ${r.file}`);
-    this.run(r).catch(() => {});
+    this.running = true;
+    this.run(r).catch(() => {}).finally(() => { this.running = false; });
     return r;
   }
   deny(id) {

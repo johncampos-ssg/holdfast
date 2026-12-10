@@ -19,7 +19,7 @@ function postFile(ip, httpPort, uploadUrl, file, name, size, md5hex, onProgress)
   return new Promise((res, rej) => {
     const req = http.request({ host: ip, port: httpPort, method: "POST", path: urlPath, timeout: 60000,
       headers: { "Content-Type": "application/octet-stream", "Content-Length": size, md5: md5hex } }, (r) => {
-      let b = ""; r.on("data", (d) => (b += d));
+      let b = ""; r.on("data", (d) => { if (b.length < 1e6) b += d; });
       r.on("end", () => { let j = null; try { j = JSON.parse(b); } catch {} res({ http: r.statusCode, body: j, raw: b.slice(0, 300) }); });
     });
     req.on("timeout", () => req.destroy(new Error("upload stalled for 60 s")));

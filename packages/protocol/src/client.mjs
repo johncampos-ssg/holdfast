@@ -14,7 +14,7 @@ export function httpJson(method, url, timeout = 8000) {
   return new Promise((res, rej) => {
     const where = url.split("?")[0].replace(/\/\/[^/]+/, "//printer");
     const req = http.request(url, { method, timeout, headers: { "Content-Length": 0 } }, (r) => {
-      let b = ""; r.on("data", (d) => (b += d)); r.on("end", () => {
+      let b = ""; r.on("data", (d) => { b += d; if (b.length > 1e6) r.destroy(new Error(`answer too large from ${where}`)); }); r.on("error", rej); r.on("end", () => {
         if (r.statusCode !== 200) return rej(new Error(`HTTP ${r.statusCode} from ${where}`));
         try { res(JSON.parse(b)); } catch { rej(new Error(`bad JSON from ${where}: ${b.slice(0, 200)}`)); }
       });
@@ -151,6 +151,7 @@ export async function openSession(ip, { httpPort = HTTP_PORT, did = DID } = {}) 
 
   const send = (sub, type, action, data = null) => {
     if (!ALLOWED.has(`${sub}/${type}/${action}`)) throw new Error(`refused: ${sub}/${type}/${action} is not on the allowlist`);
+    if (type === "light" && action === "control" && data?.type !== 3) throw new Error("refused: only the white camera light (type 3) may be switched");
     if (m.err) throw m.err;
     const msgid = crypto.randomUUID();
     m.publish(`${TOPIC_BASE}/pc/printer/${info.modelId}/${creds.deviceId}/${sub}`, { type, action, timestamp: Date.now(), msgid, data });

@@ -44,6 +44,13 @@ export function encrypt(sub, payload) {
   return Buffer.concat([salt, rs, Buffer.from([asPublic.length]), asPublic, ct]);
 }
 
+/** Browsers' own push services. A subscription pointing anywhere else is refused, so nobody can aim the bridge at a
+ * machine of their choosing. */
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /^web\.push\.apple\.com$/, /\.notify\.windows\.com$/];
+export function pushEndpointOk(endpoint) {
+  try { const u = new URL(endpoint); return u.protocol === "https:" && !u.port && PUSH_HOSTS.some((re) => re.test(u.hostname)); } catch { return false; }
+}
+
 /**
  * Send one notification to every saved subscription. Gone subscriptions (404/410) are removed.
  * payload: { title, body, tag, url }
@@ -53,8 +60,8 @@ export async function pushAll(store, payload, { subject, log } = {}) {
   const body = JSON.stringify(payload);
   const results = await Promise.all(store.pushSubs().map(({ endpoint, sub }) => new Promise((resolve) => {
     let enc; try { enc = encrypt(sub, body); } catch (e) { return resolve({ endpoint, error: e.message }); }
+    if (!pushEndpointOk(endpoint)) return resolve({ endpoint: "(refused)", error: "not a browser push service" });
     const u = new URL(endpoint);
-    if (u.protocol !== "https:") return resolve({ endpoint, error: "push endpoint is not https" });
     const req = https.request(u, { method: "POST", timeout: 15000, headers: {
       "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", "Content-Length": enc.length,
       TTL: "86400", Urgency: payload.urgent ? "high" : "normal", ...(payload.tag && { Topic: String(payload.tag).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) }),

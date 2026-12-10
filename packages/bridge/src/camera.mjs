@@ -48,7 +48,7 @@ export class Camera {
         ff.stdin.on("error", () => {});
         let buf = Buffer.alloc(0);
         ff.stdout.on("data", (c) => {
-          buf = Buffer.concat([buf, c]);
+          buf = Buffer.concat([buf, c]); if (buf.length > 8e6) buf = Buffer.alloc(0);   // no picture end in 8 MB: corrupt, start over
           for (;;) {
             const s = buf.indexOf(Buffer.from([0xff, 0xd8])); if (s < 0) { buf = Buffer.alloc(0); break; }
             const e = buf.indexOf(Buffer.from([0xff, 0xd9]), s + 2); if (e < 0) { buf = buf.subarray(s); break; }
@@ -70,7 +70,8 @@ export class Camera {
     for (const w of this.waiters) w(jpg);
     this.waiters.clear();
     const head = Buffer.from(`--${BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpg.length}\r\n\r\n`);
-    for (const v of this.viewers) { v.write(head); v.write(jpg); v.write("\r\n"); }
+    // A slow viewer skips frames instead of piling them up in memory.
+    for (const v of this.viewers) { if (v.writableNeedDrain) continue; v.write(head); v.write(jpg); v.write("\r\n"); }
   }
 
   release() {
@@ -78,9 +79,11 @@ export class Camera {
     clearTimeout(this.idle);
     this.idle = setTimeout(() => this.shutdown(), this.o.idleMs);
   }
-  shutdown() {
+  /** Stop the camera when nobody needs it; `force` (the bridge is exiting) stops it regardless and ends the viewers. */
+  shutdown({ force = false } = {}) {
     this.idle = null;
-    if (this.viewers.size || this.holds) return;
+    if (!force && (this.viewers.size || this.holds)) return;
+    if (force) for (const v of this.viewers) { try { v.end(); } catch {} }
     // SIGTERM only, never SIGKILL. Closing our upstream socket is what frees the printer's stream.
     try { this.up?.destroy(); } catch {}
     try { this.ff?.kill("SIGTERM"); } catch {}
@@ -92,6 +95,7 @@ export class Camera {
   /** Attach an HTTP response as a live MJPEG viewer. */
   async view(req, res) {
     if (!this.hasFfmpeg) { res.writeHead(503, { "Content-Type": "text/plain" }); return res.end("The camera needs ffmpeg on the bridge computer."); }
+    if (this.viewers.size >= 8) { res.writeHead(503, { "Content-Type": "text/plain" }); return res.end("Too many people are watching the camera right now."); }
     res.writeHead(200, { "Content-Type": `multipart/x-mixed-replace; boundary=${BOUNDARY}`, "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
     this.viewers.add(res);
     req.on("close", () => { this.viewers.delete(res); this.publish(); this.release(); });

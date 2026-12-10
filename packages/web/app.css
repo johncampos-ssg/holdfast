@@ -66,10 +66,10 @@ body[data-conn="offline"] .conn-dot, body[data-conn="kicked"] .conn-dot, body[da
 .btn-quiet:hover:not(:disabled) { border-color: var(--ink); }
 .btn-pause { background: transparent; color: var(--ink); border-color: var(--ink); min-width: 92px; }
 body[data-phase="printing"] .btn-pause:not(:disabled), body[data-phase="starting"] .btn-pause:not(:disabled) { background: var(--ink); color: var(--paper); }
-.btn-held { background: var(--held); border-color: var(--held); color: #fff; }
+.btn-held { background: var(--held); border-color: var(--held); color: var(--paper); }
 .btn-dropped { background: transparent; color: var(--failed); border-color: var(--failed); }
 .chip {
-  display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 8px 12px; min-height: 36px;
+  display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 8px 14px; min-height: 44px;
   background: rgb(255 255 255 / 0.1); color: var(--on-device); font-size: 13px; font-weight: 500; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .chip svg { width: 16px; height: 16px; fill: currentColor; }
@@ -122,8 +122,9 @@ body[data-conn="offline"] .headline::before, body[data-conn="kicked"] .headline:
 .slab-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--on-device-muted); font-size: 14px; }
 .slab-controls { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgb(255 255 255 / 0.1); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.seg button { border: 0; background: transparent; color: var(--on-device-muted); padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 500; cursor: pointer; min-height: 32px; }
-.seg button[aria-selected="true"] { background: var(--on-device); color: var(--device); }
+.seg button { border: 0; background: transparent; color: var(--on-device-muted); padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 500; cursor: pointer; min-height: 32px; position: relative; }
+.seg button::after { content: ""; position: absolute; inset: -6px -2px; }   /* a 44 px touch target without a bigger pill */
+.seg button[aria-pressed="true"] { background: var(--on-device); color: var(--device); }
 .slab-caption {
   position: absolute; left: 0; top: 0; right: 0; padding: 14px 18px 30px; font-size: 12px; color: var(--on-device-muted); pointer-events: none;
   background: linear-gradient(to bottom, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0)); text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
@@ -205,7 +206,7 @@ body[data-phase="unchecked"] .stage { grid-template-columns: minmax(0, 4fr) minm
 .conn-note { margin-top: 28px; color: var(--muted); font-size: 13px; max-width: 72ch; }
 .conn-note b { color: var(--ink); font-weight: 500; }
 .link-btn {
-  appearance: none; border: 0; background: none; padding: 6px 0; margin-left: 4px; font: inherit; font-weight: 500; color: var(--ink);
+  appearance: none; border: 0; background: none; padding: 12px 0; margin: -12px 0 -12px 4px; font: inherit; font-weight: 500; color: var(--ink);   /* 44 px to touch, no taller line */
   text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer;
 }
 .link-btn:hover { text-decoration-color: currentColor; }
@@ -246,6 +247,14 @@ body[data-phase="unchecked"] .stage { grid-template-columns: minmax(0, 4fr) minm
 .empty { margin-top: 28px; color: var(--muted); max-width: 56ch; }
 
 /* ---------- approval ---------- */
+.pin { border: 0; padding: var(--gap); border-radius: var(--r-slab); max-width: min(420px, calc(100vw - 24px)); width: 100%; background: var(--paper); color: var(--ink); box-shadow: 0 40px 80px -20px rgb(0 0 0 / 0.5); }
+.pin::backdrop { background: rgb(0 0 0 / 0.45); }
+.pin form { display: grid; gap: 10px; }
+.pin h2 { font-size: 18px; font-weight: 600; }
+.pin p { color: var(--muted); font-size: 14px; }
+.pin label { font-size: 13px; font-weight: 500; color: var(--muted); }
+.pin input { font: inherit; font-size: 22px; letter-spacing: 0.3em; padding: 10px 12px; min-height: 48px; width: 100%; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums; }
+.pin input:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
 .approve { border: 0; padding: 0; border-radius: var(--r-slab); max-width: min(640px, calc(100vw - 24px)); width: 100%; background: var(--paper); color: var(--ink); box-shadow: 0 40px 80px -20px rgb(0 0 0 / 0.5); }
 .approve::backdrop { background: rgb(10 10 12 / 0.45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 .approve[open] { animation: rise 260ms var(--ease-out); }
