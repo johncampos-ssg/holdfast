@@ -237,10 +237,22 @@
     <div class="band health">
       <div class="band-grid band-3" id="stats"></div>
     </div>
-    <div class="band health maint" aria-labelledby="maint-h">
-      <div class="band-head"><h2 id="maint-h">Maintenance</h2><p class="band-sum">Anycubic's schedule for the P1. Mark a job done and Holdfast counts to the next one.</p></div>
-      <ul class="switches ledger" id="maint"></ul>
-    </div>
+    <!-- Maintenance: Anycubic's P1 schedule as countdowns, one column per job, then the after-every-print routine. -->
+    <section class="maint" aria-labelledby="maint-h">
+      <div class="maint-head">
+        <h2 id="maint-h">Maintenance</h2>
+        <p>Anycubic's schedule for the P1. Mark a job done and Holdfast counts down to the next one.</p>
+      </div>
+      <div class="maint-grid" id="maint"></div>
+      <div class="maint-every">
+        <h3>After every print</h3>
+        <ol>
+          <li>Scrape the plate and check it for cured bits or scratches</li>
+          <li>Take the vat out and look at the film under it for leaked or cured resin</li>
+          <li>Wipe resin off the printer and the outside of the vat</li>
+        </ol>
+      </div>
+    </section>
   </section>
 
   <!-- ================= PRINTS ================= -->

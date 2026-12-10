@@ -310,18 +310,37 @@ function renderFacts() {
     cell("Wi-Fi", P.wifi ? `${P.wifi.word} <small>${P.wifi.percent}%</small>` : null),
   ].join("") || `<div><dt>Printer</dt><dd><small>Shown once the printer reports it.</small></dd></div>`;
   if ($("#health-glance").innerHTML !== glance) $("#health-glance").innerHTML = glance;
-  // Maintenance, from Anycubic's P1 schedule. Done dates are kept by the bridge; the film follows the printer's own count.
+  // Maintenance, from Anycubic's P1 schedule: a countdown per job (big thin number, a bar of the interval used up),
+  // amber once it's due. Done dates are kept by the bridge; the film follows the printer's own count.
   const M = S.maintenance || {}, DAY = 864e5;
-  const due = (at, days) => { if (!at) return { text: "Not marked yet", late: false }; const left = Math.round((at + days * DAY - Date.now()) / DAY); return { text: left < 0 ? `Due ${-left} day${left === -1 ? "" : "s"} ago` : left === 0 ? "Due today" : `Next in ${left} day${left === 1 ? "" : "s"}`, late: left <= 0 }; };
-  const job = (key, name, what, days) => { const d = due(M[key], days); return `<li class="${d.late ? "differs" : ""}"><span class="sw-name">${name}</span><span class="sw-state">${d.text}</span>
-      <span class="sw-what">${what}${M[key] ? ` Last done ${day(M[key])}.` : ""} <button class="link-btn" type="button" data-maint="${key}">Done today</button></span></li>`; };
+  const job = (key, when, name, what, days) => {
+    const at = M[key], left = at ? Math.ceil((at + days * DAY - Date.now()) / DAY) : null;
+    const state = at == null ? "unset" : left <= 0 ? "due" : "ok";
+    const used = at == null ? 0 : Math.min(1, (Date.now() - at) / (days * DAY));
+    const count = at == null
+      ? `<p class="mjob-count mjob-unset">Not tracked yet</p>`
+      : `<p class="mjob-count"><span class="mjob-num">${Math.abs(left)}</span><span class="mjob-unit">${left > 0 ? `day${left === 1 ? "" : "s"} left` : left === 0 ? "due today" : `day${left === -1 ? "" : "s"} overdue`}</span></p>`;
+    return `<article class="mjob ${state}">
+      <p class="mjob-when">${when}</p><h3 class="mjob-name">${name}</h3>
+      ${count}
+      <span class="mjob-bar" aria-hidden="true"><i data-w="${used}"></i></span>
+      <p class="mjob-what">${what}</p>
+      <div class="mjob-foot"><span class="mjob-last">${at ? `Last done ${day(at)}` : "Done it recently? Mark it to start the clock."}</span>
+        <button class="btn btn-quiet mjob-done" type="button" data-maint="${key}">Mark done today</button></div>
+    </article>`;
+  };
   const maint = [
-    job("rails", "Every month", "Oil the linear guide rails, and brush the dust off the air vents.", 30),
-    job("screw", "Every 3 months", "Clean the Z-axis ball screw and grease it. Use grease, never oil: oil can run down into the motor.", 91),
-    `<li><span class="sw-name">Release film</span><span class="sw-state">${P.film?.layers != null ? `${P.film.layers.toLocaleString()} layers` : "When asked"}</span><span class="sw-what">Replace it when the printer asks; it counts prints and layers itself.</span></li>`,
-    `<li><span class="sw-name">After every print</span><span class="sw-state">Each time</span><span class="sw-what">Check the plate, take the vat out and look at the film under it for leaked or cured resin, and wipe the printer down.</span></li>`,
+    job("rails", "Every month", "Rails and vents", "Oil the linear guide rails. Brush the dust off the air vents.", 30),
+    job("screw", "Every 3 months", "Z-axis screw", "Clean the ball screw, then grease it. Grease, never oil: oil runs down into the motor.", 91),
+    `<article class="mjob film">
+      <p class="mjob-when">When the printer asks</p><h3 class="mjob-name">Release film</h3>
+      ${P.film?.layers != null ? `<p class="mjob-count"><span class="mjob-num">${P.film.layers}</span><span class="mjob-unit">layers on this film</span></p>` : `<p class="mjob-count mjob-unset">Shown once the printer reports it</p>`}
+      <span class="mjob-bar mjob-bar-none" aria-hidden="true"></span>
+      <p class="mjob-what">The printer counts prints and layers itself, and asks before a print when it's time to replace the film.</p>
+      <div class="mjob-foot"><span class="mjob-last">${P.film?.times != null ? `${P.film.times} print${P.film.times === 1 ? "" : "s"} so far` : ""}</span></div>
+    </article>`,
   ].join("");
-  if ($("#maint").innerHTML !== maint) $("#maint").innerHTML = maint;
+  if ($("#maint").innerHTML !== maint) { $("#maint").innerHTML = maint; for (const b of $$(".mjob-bar i")) b.style.width = `${Number(b.dataset.w) * 100}%`; }
   const stats = $("#stats");
   if (stats.dataset.html !== html) {
     stats.dataset.html = html;
@@ -373,7 +392,11 @@ $("#pause").addEventListener("pointerdown", async (e) => {   // answers on press
   try { await api("/print/pause", {}); } catch (err) { flash(err.message); btn.disabled = false; btn.textContent = "Pause"; }
 });
 $("#pause").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.dispatchEvent(new PointerEvent("pointerdown")); } });
-$("#maint").addEventListener("click", async (e) => { const k = e.target.closest("[data-maint]")?.dataset.maint; if (!k) return; try { await api("/maintenance", { task: k }); } catch (err) { flash(err.message); } });
+$("#maint").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-maint]"); if (!b || b.disabled) return;
+  b.disabled = true; b.textContent = "Saving";
+  try { await api("/maintenance", { task: b.dataset.maint }); } catch (err) { flash(err.message); b.disabled = false; b.textContent = "Mark done today"; }
+});
 $("#vat-ok").addEventListener("change", (e) => ($("#vat-done").disabled = !e.currentTarget.checked));
 $("#vat-done").addEventListener("click", async () => { try { await api("/vat/checked", {}); $("#vat-ok").checked = false; } catch (err) { flash(err.message); } });
 // Connections, at the bottom of Now: the printer Holdfast holds, and the agents that talk to Holdfast.

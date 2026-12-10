@@ -253,11 +253,39 @@ body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minma
 .band-col:last-child { padding-right: 0; }
 .band-col h3 { font-size: 12px; font-weight: 500; color: var(--muted); padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
 .health .switches { margin-top: 0; }
-.maint { margin-top: 8px; }
-.maint .band-head { display: block; }
-#view-health .maint .band-sum { margin-top: 4px; font-size: 13px; }
-.maint .switches { margin-top: 10px; }
-.maint .link-btn { margin-left: 8px; font-size: 13px; }
+/* maintenance: countdown columns split by hairlines, the brand's thin numerals, amber only when a job is due */
+.maint { margin-top: calc(var(--gap) * 1.5); padding-top: 26px; border-top: 1px solid var(--line); }
+.maint-head h2 { font-size: 15px; font-weight: 600; }
+.maint-head p { margin-top: 4px; font-size: 13px; color: var(--muted); max-width: 60ch; }
+.maint-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18px; border-top: 1px solid var(--line); }
+.mjob { display: flex; flex-direction: column; min-width: 0; padding: 20px var(--gap) 22px; border-left: 1px solid var(--line); }
+.mjob:first-child { padding-left: 0; border-left: 0; }
+.mjob:last-child { padding-right: 0; }
+.mjob-when { font-size: 12px; font-weight: 500; color: var(--muted); }
+.mjob-name { margin-top: 2px; font-size: 15px; font-weight: 600; }
+.mjob-count { display: flex; align-items: baseline; gap: 10px; margin-top: 18px; min-height: 56px; }
+.mjob-num { font-family: var(--display); font-weight: 200; font-size: 64px; line-height: 0.8; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.mjob-unit { font-size: 13px; font-weight: 500; color: var(--muted); }
+.mjob-unset { align-items: flex-end; font-size: 15px; font-weight: 500; color: var(--muted); }
+.mjob-bar { display: block; height: 7px; margin-top: 14px; border-radius: var(--r-bar); background: var(--soft); overflow: hidden; }
+.mjob-bar i { display: block; height: 100%; width: 0; background: var(--ink); border-radius: inherit; transition: width 600ms var(--ease-out); }
+.mjob-bar-none { background: transparent; border-top: 1px dashed var(--line); height: 0; margin-top: 17px; }
+.mjob-what { margin-top: 14px; font-size: 13.5px; color: var(--muted); max-width: 42ch; }
+.mjob-foot { margin-top: auto; padding-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.mjob-last { font-size: 12.5px; color: var(--muted); }
+.mjob-done { min-height: 40px; padding: 8px 14px; font-size: 13.5px; }
+.mjob.due .mjob-num, .mjob.due .mjob-unit { color: var(--paused); }
+.mjob.due .mjob-bar i { background: var(--paused); }
+.mjob.due .mjob-done { border-color: var(--paused); color: var(--paused); }
+.mjob.due .mjob-done:hover:not(:disabled) { border-color: var(--paused); background: color-mix(in srgb, var(--paused) 8%, transparent); }
+/* the routine after every print: three steps lined up under the three jobs */
+.maint-every { padding: 18px 0 4px; border-top: 1px solid var(--line); }
+.maint-every h3 { font-size: 12px; font-weight: 500; color: var(--muted); }
+.maint-every ol { list-style: none; padding: 0; margin: 10px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); counter-reset: every; font-size: 13.5px; }
+.maint-every li { counter-increment: every; display: grid; grid-template-columns: 18px 1fr; gap: 8px; padding-right: var(--gap); }
+.maint-every li + li { padding-left: var(--gap); }
+.maint-every li:last-child { padding-right: 0; }
+.maint-every li::before { content: counter(every); font-weight: 600; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 1px; }
 .afterprint { border-color: var(--line); }
 .panel-note.warn { color: var(--paused); font-weight: 500; }
 #view-health .band-sum { margin-top: 14px; font-size: 15px; max-width: 60ch; }
@@ -439,6 +467,12 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   .panel[aria-labelledby="h-options"] { order: 4; border-bottom: 0; }
   .band-grid, .band-3 { grid-template-columns: 1fr; }
   .band-col { padding: 4px 0 10px; border-left: 0; }
+  .maint-grid { grid-template-columns: 1fr; }
+  .mjob, .mjob:first-child { padding: 20px 0 22px; border-left: 0; border-top: 1px solid var(--line); }
+  .mjob:first-child { border-top: 0; }
+  .maint-every ol { grid-template-columns: 1fr; gap: 8px; }
+  .mjob-count.mjob-unset { min-height: 0; margin-top: 12px; }
+  .maint-every li, .maint-every li + li { padding: 0; }
   .glance { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
   .glance > div:nth-child(odd) { padding-left: 0; border-left: 0; }
   .lib-item, .hist-item { grid-template-columns: 88px minmax(0, 1fr); gap: 14px; }
