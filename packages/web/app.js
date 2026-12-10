@@ -637,14 +637,20 @@ $("#notice").addEventListener("click", (e) => { const id = e.target.closest("[da
 // ---------------- step 2: the prompt for your agent ----------------
 // One prompt for any assistant that can use MCP tools (Claude, ChatGPT, Gemini...). Nothing secret in it: just the
 // address. Agents say their own name when they connect, which is how the list below knows them.
+// Generic on purpose: any agent app can follow it. It covers the failure paths too (can't reach it, needs a restart,
+// runs in the cloud), so an agent stops and says so instead of hunting for another way to the printer.
 const agentPrompt = (url) => `Connect to my 3D printer through Holdfast.
 
-Holdfast is an MCP server (Streamable HTTP, no sign-in) at:
+Holdfast is already running on my home network. It's an MCP server (Streamable HTTP, no sign-in) at:
   ${url}/mcp
 
-Add it to your MCP servers as "holdfast", however your app does that. Then call get_status and tell me what my printer is doing.
+1. First check you can reach it: open ${url}/api/v1/health. You should get "ok": true back. If you can't reach it, stop and tell me what you tried. Don't look for another way in. (If you run in the cloud rather than on a computer in my house, you probably can't reach it, so just tell me.)
+2. Add it to your MCP servers as "holdfast", however your app does that. If your app needs a restart or a new chat to see it, tell me.
+3. Call get_status and tell me what my printer is doing.
 
-You can check the printer, take camera photos, pause, switch the light and ask to start a print. I approve every start in the Holdfast app.`;
+Holdfast is the only way to the printer. Don't connect to the printer directly or install anything else. The printer allows only one connection, and Holdfast holds it.
+
+Once you're connected, you can check the printer, take camera photos, pause when I ask, switch the light and ask to start a print. I approve every start in the Holdfast app.`;
 // Friendlier names for the apps people use most; anything else shows the name its app gave.
 const AGENT_NAMES = { "claude-code": "Claude Code", "claude-ai": "Claude", chatgpt: "ChatGPT", "openai-mcp": "ChatGPT", codex: "Codex", "codex-mcp-client": "Codex", "gemini-cli-mcp-client": "Gemini CLI", "gemini-cli": "Gemini CLI", cursor: "Cursor", "cursor-vscode": "Cursor" };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : day(t); };

@@ -12,6 +12,8 @@ models are refused.
 - Time-lapses recorded by Holdfast, closing on the end photo.
 - First-run setup: LAN mode steps, check the printer's address, connect and remember it.
 - Two-step setup: the printer's IP address, then one prompt for your agent (Claude, ChatGPT, Gemini).
+- The agent prompt says Holdfast is already running, has the agent test the address first, and tells it to stop and
+  say so if it can't connect (never another way to the printer), if it needs a restart, or if it runs in the cloud.
 - Agents: an MCP server built into the bridge (agents can look, pause and ask; never start), and a Claude Code
   plugin with a skill and shortcuts.
 - Demo mode with a built-in pretend printer.
