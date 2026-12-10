@@ -196,7 +196,7 @@ Options and settings are ledgers: a 10px square mark, the name, On/Off, a plain 
 - **Error:** red text under the field, in plain words saying what to do next.
 
 ### Navigation
-Sticky blurred header: wordmark, printer name and connection dot, then Pause and a menu button (three lines that turn into a cross). The menu is a short list under the button: Home, Send, Prints, Health, Connections, each with a 22px line icon (1.6 stroke, round caps) and a one-line description; the current page sits on Soft. Escape, a tap outside or a choice closes it. Pause is never inside the menu.
+Sticky blurred header: wordmark, printer name and connection dot, then Pause on the right. The menu button (three lines that turn into a cross) sits left of the wordmark, borderless, with its lines on the page edge. The menu is a short list under it: Home, Send, Prints, Health, Connections, each with a 22px line icon (1.6 stroke, round caps) and a one-line description; the current page sits on Soft. Escape, a tap outside or a choice closes it. Pause is never inside the menu.
 
 ### Setup steps
 A numbered ledger: a thin display numeral in a 64px column, then a heading, plain instructions and a muted aside, separated by hairlines. A good check shows as a green left rule, not a card.

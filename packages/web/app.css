@@ -36,7 +36,7 @@ img { max-width: 100%; display: block; }
 
 /* ---------- top bar ---------- */
 .top {
-  position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px 20px;
+  position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 12px 20px;
   padding: 14px var(--gap); background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px);
   border-bottom: 1px solid var(--line);
 }
@@ -49,11 +49,13 @@ body[data-demo="1"] .machine-name { color: var(--paused); font-weight: 500; }
 body[data-conn="online"] .conn-dot { background: var(--held); }
 body[data-conn="offline"] .conn-dot, body[data-conn="kicked"] .conn-dot, body[data-conn="held"] .conn-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--failed); }
 /* the menu: a button top right, a short list of sections with icons */
+/* Left of the wordmark, quiet like it: no border, the lines sit on the page's left edge, Soft behind it on hover or open. */
 .menu-btn {
-  appearance: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-ctl);
-  background: transparent; color: var(--ink); cursor: pointer; transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  appearance: none; width: 44px; height: 44px; margin: 0 -8px 0 -11px; display: grid; place-items: center; border: 0; border-radius: var(--r-ctl);
+  background: transparent; color: var(--ink); cursor: pointer; transition: background-color 160ms var(--ease-out);
 }
-.menu-btn:hover, .menu-btn[aria-expanded="true"] { border-color: var(--ink); }
+.menu-btn:hover, .menu-btn[aria-expanded="true"] { background: var(--soft); }
+.menu-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .menu-btn:active { transform: scale(0.97); }
 .menu-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; overflow: visible; }
 .menu-btn path { transition: transform 220ms var(--ease-out), opacity 160ms var(--ease-out); transform-origin: 12px 12px; }
@@ -61,7 +63,7 @@ body[data-conn="offline"] .conn-dot, body[data-conn="kicked"] .conn-dot, body[da
 .menu-btn[aria-expanded="true"] .mb-2 { opacity: 0; }
 .menu-btn[aria-expanded="true"] .mb-3 { transform: translateY(-5px) rotate(-45deg); }
 .menu {
-  position: absolute; top: calc(100% + 8px); right: var(--gap); width: min(340px, calc(100vw - 32px)); padding: 6px;
+  position: absolute; top: calc(100% + 8px); left: var(--gap); width: min(340px, calc(100vw - 32px)); padding: 6px;
   background: var(--paper); border: 1px solid var(--line); border-radius: 14px;
   box-shadow: 0 24px 48px -24px rgb(0 0 0 / 0.35), 0 8px 16px -10px rgb(0 0 0 / 0.18);
   animation: menu-in 180ms var(--ease-out);
@@ -410,10 +412,11 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 @media (max-width: 860px) {
   .top { grid-template-columns: 1fr auto; gap: 10px 12px; padding: 10px 16px; }
   .machine { grid-column: 1 / -1; grid-row: 2; font-size: 12.5px; }
-  .top { grid-template-columns: 1fr auto auto; }
-  .btn-pause { grid-column: 2; grid-row: 1; min-height: 44px; }
-  .menu-btn { grid-column: 3; grid-row: 1; }
-  .menu { right: 16px; }
+  .top { grid-template-columns: auto 1fr auto; }
+  .menu-btn { grid-column: 1; grid-row: 1; }
+  .wordmark { grid-column: 2; grid-row: 1; }
+  .btn-pause { grid-column: 3; grid-row: 1; min-height: 44px; }
+  .menu { left: 16px; }
   main { padding: 16px; }
   .stage, body[data-phase="finished"] .stage { grid-template-columns: 1fr; gap: 20px; }
   .slab { order: -1; aspect-ratio: 1 / 1; margin: 0 -4px; }
