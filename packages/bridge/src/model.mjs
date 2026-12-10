@@ -142,7 +142,6 @@ export class Model extends EventEmitter {
       this.store.addLayer(this.printId, j.layer, j.peel, this.s.temps.resin);
       this.store.updatePrint(this.printId, { last_layer: j.layer, total_layers: j.total ?? null });
       this.emit("layer", { layer: j.layer, peel: j.peel ?? null, resin: this.s.temps.resin, progress: j.progress });
-      if (j.settings?.bottom_layers && j.layer === Number(j.settings.bottom_layers) + 1) this.alert("bottom-done", "Bottom layers are done. This is the moment to look under the plate.");
     }
     // Pause (401), resume (501, 502) and stop (601, 607) answers are normal replies, not problems.
     if (msg.code != null && !NORMAL_CODES.has(Number(msg.code))) {

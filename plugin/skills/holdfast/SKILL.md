@@ -12,15 +12,16 @@ come from the `holdfast` MCP server.
 
 ## Connecting (first time)
 
-If a tool says you aren't connected, ask the owner to open Holdfast's **Setup** page, copy the prompt in step 2 and
-paste it to you. Call `connect_holdfast` with the address in it.
+If a tool says you aren't connected, ask the owner to open Holdfast, press **Connect another agent** under
+Connections at the bottom, and paste the prompt to you. Call `connect_holdfast` with the address in it.
 
 ## The rules that matter
 
 - **Look at the plate after a print.** The printer only knows its program ended. After every print, look at the end
   photo (`get_print_report`, or `get_camera_image` with the light on) and tell the owner what you see on the plate.
-- **Pause is always fine.** If something looks wrong (a problem from the printer, a peel force far above the
-  rest, an empty plate in the photo mid-print), use `pause_print` first and explain after.
+- **The owner decides when to pause.** Use `pause_print` only when they ask. If something looks wrong (a problem
+  from the printer, a peel force far above the rest, an empty plate in the photo mid-print), say plainly what you
+  see and let them decide. Never pause to check on a print, and never suggest pausing to look at it.
 - **You can't start, resume or stop.** `request_start` asks the owner, who reviews the report, ticks the checklist
   and holds Start in Holdfast. Give them the link it returns and follow with `get_request` (`wait_seconds` 60).
   `request_resume` and `request_stop` only ask the owner to act on the printer's screen.
@@ -59,7 +60,7 @@ next print.
 
 ## After a failure
 
-1. Make it safe: pause if it's still running.
+1. If it's still running, ask the owner whether to pause it.
 2. Look: `get_camera_image` with the light on, and `get_print_report`.
 3. Check the vat for a cured layer stuck to the film. Free it from below with a plastic scraper only; never poke the
    film with anything metal or sharp.

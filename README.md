@@ -27,7 +27,7 @@ is being proven on it now. Everything is also covered by automated tests against
 - **Send:** add a sliced `.pp1` file with checks (whole file, safe bottom layers, never overwrite), then start it only
   after a person ticks a checklist and holds Start.
 - **Time-lapse:** Holdfast records its own time-lapse of every print, closing on the end photo.
-- **Claude:** Claude can watch, pause and *ask* to start a print, alongside the app (see below).
+- **Claude:** Claude can watch, pause when you ask, and *ask* to start a print, alongside the app (see below).
 
 ## Try it in two minutes (no printer needed)
 
@@ -107,7 +107,8 @@ its own name when it connects, and Connections lists it ("Claude Code, active no
 printer, so you can connect as many as you like (Claude and ChatGPT together, or Claude Code on two computers) and
 none of them knocks another off. Use **Connect another agent** under Connections to get the prompt again.
 
-Agents can check the printer, take camera photos, read past prints, check and add files, switch the light and pause.
+Agents can check the printer, take camera photos, read past prints, check and add files, switch the light, and pause when you ask them to. Holdfast never nudges you
+to pause and check on a print; that's your call.
 They can only *ask* to start a print; the request appears in the app, and nothing starts until you tick the checklist
 and hold Start. Approving a start and setup come only from the app's own page, never from an agent.
 

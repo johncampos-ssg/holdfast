@@ -33,7 +33,7 @@ const CONNECT = {
   inputSchema: { type: "object", properties: { address: { type: "string", description: "Holdfast's address, like 192.168.1.50:7100" } }, additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
-const OFFLINE_INSTRUCTIONS = "Holdfast isn't connected yet. When the owner asks about their printer, ask them to paste the prompt from step 2 of Holdfast's Setup page, then call connect_holdfast with its address. Never invent printer status.";
+const OFFLINE_INSTRUCTIONS = "Holdfast isn't connected yet. When the owner asks about their printer, ask them to open Holdfast, press Connect another agent under Connections and paste that prompt, then call connect_holdfast with its address. Never invent printer status.";
 
 async function post(url, method, params, sid) {
   return fetch(`${url}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(sid && { "Mcp-Session-Id": sid }) },
@@ -48,7 +48,7 @@ async function bridge(method, params, url = conf.url, retried = false) {
     return j.result;
   }
   if (!session || url !== conf.url) {
-    const r = await post(url, "initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: client || { name: "Claude Code (Holdfast plugin)", version: "0.1.4" } });
+    const r = await post(url, "initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: client || { name: "Claude Code (Holdfast plugin)", version: "0.1.5" } });
     session = r.headers.get("mcp-session-id"); await r.json();
   }
   let r = await post(url, method, params, session);
@@ -133,7 +133,7 @@ async function handle(msg) {
         catch { instructions = `Holdfast at ${conf.url} isn't answering right now. If the owner asks about the printer, say so and suggest checking that the computer running Holdfast is on. Never invent printer status.`; }
       const asked = msg.params?.protocolVersion;
       return reply({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1], capabilities: { tools: { listChanged: true }, prompts: { listChanged: true } },
-        serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.4" }, instructions });
+        serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.5" }, instructions });
     }
     case "ping": return reply({});
     case "tools/list": {

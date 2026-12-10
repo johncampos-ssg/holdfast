@@ -123,7 +123,7 @@ model.on("finished", async ({ printId, file }) => {
   timelapse.build(printId).catch((e) => log(`time-lapse failed: ${e.message}`));
   push.send({ title: "Print finished", body: `${file} finished. Have a look at the plate.`, tag: "finished", url: "/", urgent: true, ...(photo && { image: `/api/v1/prints/${printId}/photo.jpg` }) });
 });
-const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you", "agent-ask": "Your agent is asking" };
+const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", request: "Waiting for you", "agent-ask": "Your agent is asking" };
 model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KINDS[al.kind], body: al.text, tag: al.kind, url: "/" }); });
 
 // ---- setup: check an address, then use it ----

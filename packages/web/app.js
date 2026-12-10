@@ -122,7 +122,7 @@ function render() {
   if (!["online", "released", "setup"].includes(c.state) && c.detail) { n.hidden = false; n.textContent = c.detail; }
   else if (j?.problem) { n.hidden = false; n.innerHTML = `<b>The printer reports a problem:</b> ${esc(j.problem)}. Check its screen.`; }
   else if (S.requests?.find((r) => r.by === "agent")) { const r = S.requests.find((x) => x.by === "agent"); n.hidden = false; n.innerHTML = `<b>${esc(r.agentName || "Your agent")} asks to start ${esc(r.file)}.</b> Nothing starts until you approve. <button class="link-btn" type="button" data-review="${esc(r.id)}">Review</button>`; }
-  else if (alert && Date.now() - alert.at < 10 * 60000 && ["bottom-done", "problem", "approved", "agent-ask"].includes(alert.kind)) { n.hidden = false; n.textContent = alert.text; }
+  else if (alert && Date.now() - alert.at < 10 * 60000 && ["problem", "approved", "agent-ask"].includes(alert.kind)) { n.hidden = false; n.textContent = alert.text; }
   else n.hidden = true;
 
   // pause: always available while something runs

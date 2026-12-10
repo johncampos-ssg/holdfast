@@ -13,7 +13,7 @@ const F = (c) => (c == null ? null : Math.round((c * 9) / 5 + 32));
 export const INSTRUCTIONS = `Holdfast watches and runs one resin printer (Anycubic Photon P1) on the owner's home network.
 Rules:
 - When a print finishes, look at the end photo (get_print_report or get_camera_image) and tell the owner what you see on the plate.
-- Pausing is always allowed and always safe. Use pause_print the moment something looks wrong.
+- Pause only when the owner asks you to. If something looks wrong, tell the owner plainly what you see and let them decide. Never pause to check on a print, and never suggest pausing to look at it.
 - You can never start, resume or stop a print yourself. request_start asks the owner, who approves in the Holdfast app after a checklist. Then follow it with get_request.
 - Never retry a failed upload or start on your own. Explain what happened and ask the owner.
 - Temperatures are in °F. Peel force spikes and resin far below 77 °F are worth mentioning.
@@ -31,7 +31,7 @@ export const TOOLS = [
   tool("add_file", "Check a .pp1 file and add it to Holdfast's library (never overwrites). It goes to the printer only after the owner approves a start. With the Holdfast plugin the path is on the computer Claude runs on.", { path: { type: "string", description: "Absolute path to the .pp1 file" }, name: { type: "string", description: "Plain name ending .pp1; defaults to the file's own name" } }, ["path"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("list_prints", "Past prints, newest first, with how each ended.", { limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } }, [], READ),
   tool("get_print_report", "One print: settings, peel and temperature summary, how it ended, and the end photo.", { print_id: { type: "integer" } }, ["print_id"], READ),
-  tool("pause_print", "Pause the running print now. Always allowed.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
+  tool("pause_print", "Pause the running print now. Only when the owner asks you to.", {}, [], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("set_light", "Switch the printer's white camera light.", { on: { type: "boolean" } }, ["on"], { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }),
   tool("request_start", "Ask the owner to start a library file. Starts nothing: the owner reviews the report, ticks the checklist and holds Start in the Holdfast app. Returns the request id and a link for the owner.", { file: { type: "string" }, preset: { type: "string", enum: ["safe", "smart"], default: "safe" } }, ["file"], { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }),
   tool("get_request", "Follow a start request: pending, approved, denied or expired, then sending and starting. wait_seconds waits for a change (up to 60).", { request_id: { type: "string" }, wait_seconds: { type: "integer", minimum: 0, maximum: 60, default: 0 } }, ["request_id"], READ),
@@ -42,13 +42,13 @@ export const TOOLS = [
 // Shortcuts people can run in Claude ("/holdfast:check-print" and so on). Each one is a plain instruction.
 export const PROMPTS = [
   { name: "check-print", title: "Check on my print", description: "How the print is going, with a live photo.",
-    text: () => "Check on my 3D print with Holdfast. Call get_status, then get_camera_image (light auto). Tell me in two or three plain sentences how it's going: layer, time left, resin temperature in °F. If anything looks wrong (a problem, a peel spike, resin far below 77 °F, nothing on the plate in the photo), say so plainly and offer to pause." },
+    text: () => "Check on my 3D print with Holdfast. Call get_status, then get_camera_image (light auto). Tell me in two or three plain sentences how it's going: layer, time left, resin temperature in °F. If anything looks wrong (a problem, a peel spike, resin far below 77 °F, nothing on the plate in the photo), say so plainly and let me decide what to do. Don't pause unless I ask." },
   { name: "start-print", title: "Start a print", description: "Check a file, ask the owner, follow the start.", arguments: [{ name: "file", description: "A .pp1 path or a file already in Holdfast", required: false }],
     text: ({ file: f }) => { const file = typeof f === "string" ? f.slice(0, 300) : ""; return `I want to start a print${file ? ` of ${file}` : ""}. Using Holdfast: ${file && file.includes("/") ? "add_file that path" : "list_files and find the file (ask me which if it's unclear)"}. Tell me the report in plain words and flag weak bottom layers. If the printer is busy or the vat lock is on, explain what I need to do first. Then request_start and give me the link. Remind me the checklist covers a clean, tight plate, a clean vat with no cured bits, stirred resin past the minimum line, and the lid closed. Then follow it with get_request (wait_seconds 60) and tell me when the first layer is under way.`; } },
   { name: "print-finished", title: "My print finished", description: "Look at the end photo together, then the after-print steps.",
     text: () => "My print finished. Using Holdfast: get_print_report for the last print. Look at the end photo and tell me what you see on the plate. Then walk me through the after-print steps one at a time: gloves on, remove the part with the plastic scraper, wash in alcohol, dry, then cure." },
   { name: "print-failed", title: "My print failed", description: "Make it safe, find out why, fix the next one.",
-    text: () => "My print failed. Using Holdfast: get_status, get_camera_image (light on) and get_print_report for the last print. Help me one step at a time: make it safe first (pause if it's still running), then check the vat for a cured layer stuck to the film (free it from below with a plastic scraper only, never metal), filter the resin, and explain the likely cause from the bottom layers, the peel forces and the resin temperature. End with what to change before the next print." },
+    text: () => "My print failed. Using Holdfast: get_status, get_camera_image (light on) and get_print_report for the last print. Help me one step at a time: if it's still running, ask me whether to pause it, then check the vat for a cured layer stuck to the film (free it from below with a plastic scraper only, never metal), filter the resin, and explain the likely cause from the bottom layers, the peel forces and the resin temperature. End with what to change before the next print." },
 ];
 
 /** Check tool arguments against the tool's own schema: required, types, enums, ranges, nothing extra. */
