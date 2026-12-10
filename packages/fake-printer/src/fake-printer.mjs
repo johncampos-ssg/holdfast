@@ -164,6 +164,7 @@ export async function startFakePrinter({ host = "127.0.0.1", httpPort = 0, mqttP
       if (printer.onStart) { for (const [ms, s2, m2] of printer.onStart(msg.data)) setTimeout(() => report(s2, { msgid: msg.msgid, timestamp: Date.now(), ...m2 }), ms); }
       else if (printer.autoStart && printer.state === "free") {
         // Demo mode: behave like a real start (copying, then printing), echoing the options we were sent.
+        printer.state = "busy";   // busy from the moment a start is taken, like the real printer
         report("print", { type: "print", action: "start", state: "copying", msgid: msg.msgid, timestamp: Date.now(), data: { taskid: "-1", progress: 50 } });
         setTimeout(() => runPrint({ ...printer.autoStart, filename: msg.data.filename, taskSettings: msg.data.task_settings }), 1500);
       }
@@ -192,6 +193,7 @@ export async function startFakePrinter({ host = "127.0.0.1", httpPort = 0, mqttP
     const j = printer.job = { filename, total, layer: 0, layerMs, timeScale, startedAt: Date.now(), state: "printing", peel: 0,
       taskSettings: taskSettings ?? Object.fromEntries(OPTS.filter((o) => o.editable).map((o) => [o.name, o.status])) };
     printer.state = "busy";
+    report("status", { type: "status", action: "workReport", state: "busy", timestamp: Date.now() });
     report("print", { type: "print", action: "start", state: "printing", timestamp: Date.now(), code: 200, data: jobData() });
     j.timer = setInterval(() => {
       if (j.state !== "printing") return;

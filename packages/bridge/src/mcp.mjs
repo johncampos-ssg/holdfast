@@ -89,12 +89,23 @@ export class Presence {
     const all = this.store.get("agentsSeen", {}), prev = all[name];
     if (!force && prev && Date.now() - prev.lastSeen < 30000) return;   // write at most every 30 s per agent
     // connectedAt changes only when the agent (re)connects: the app uses it to say "Claude Code is connected".
-    all[name] = { name, version, firstSeen: prev?.firstSeen ?? Date.now(), lastSeen: Date.now(), connectedAt: force ? Date.now() : prev?.connectedAt ?? Date.now() };
+    all[name] = { name, version, firstSeen: prev?.firstSeen ?? Date.now(), lastSeen: Date.now(), connectedAt: force ? Date.now() : prev?.connectedAt ?? 0 };
     this.store.set("agentsSeen", all);
     this.onChange?.();
   }
   list() { return Object.values(this.store.get("agentsSeen", {})).sort((a, b) => b.lastSeen - a.lastSeen); }
+  /** Take an agent off the list, and end its sessions so it only comes back by connecting again. */
+  forget(name) {
+    const all = this.store.get("agentsSeen", {}); delete all[name]; this.store.set("agentsSeen", all);
+    for (const [id, s] of this.sessions) if (s.name === name) this.sessions.delete(id);
+    this.onChange?.();
+  }
+  nameOf(id) { return id ? this.sessions.get(id)?.name ?? null : null; }
 }
+
+/** A friendly name for what an agent's app calls itself ("claude-code" -> "Claude Code"). */
+const AGENT_NAMES = { "claude-code": "Claude Code", "claude-ai": "Claude", codex: "Codex", "codex-mcp-client": "Codex", "gemini-cli": "Gemini CLI", "gemini-cli-mcp-client": "Gemini CLI", cursor: "Cursor", "cursor-vscode": "Cursor" };
+export const agentLabel = (name) => (name ? AGENT_NAMES[name] || name : "Your agent");
 
 export function createMcp(ctx) {
   const { model, link, camera, store, lib, requests, config } = ctx;
@@ -113,7 +124,14 @@ export function createMcp(ctx) {
     if (!st.isFile() || st.size > 600e6) throw new Error("That isn't a .pp1 file Holdfast can read.");
     return fs.readFileSync(real);
   };
-  const reportText = (r) => `${r.layers} layers, ${r.heightMm} mm tall, about ${r.estimateMin} min, ${r.resinMl ?? "?"} mL. Bottom: ${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s${r.transitionLayers ? `, then ${r.transitionLayers} transition layers stepping down` : ""}. Normal exposure ${r.exposureS} s. ${r.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${r.bottomWhy.join("; ")}.`}`;
+  // A file report in one plain paragraph; missing facts are left out rather than shown as "null".
+  const reportText = (r) => {
+    const ml = (v) => `${Number(v) >= 10 ? Math.round(Number(v)) : Number(v).toFixed(1)} mL`;
+    const facts = [r.layers && `${r.layers} layers`, r.heightMm && `${r.heightMm} mm tall`, r.estimateMin && `about ${r.estimateMin} min`, r.resinMl && ml(r.resinMl)].filter(Boolean).join(", ");
+    const bottom = r.bottomLayers ? ` Bottom: ${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s${r.transitionLayers ? `, then ${r.transitionLayers} transition layers stepping down` : ""}.` : "";
+    const normal = r.exposureS != null ? ` Normal exposure ${r.exposureS} s.` : "";
+    return `${facts || "Checked"}.${bottom}${normal} ${r.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${(r.bottomWhy || []).join("; ")}.`}`;
+  };
   const link_ = (where, id) => `${where.proto || "http"}://${where.host}/?request=${id}`;
 
   const handlers = {
@@ -195,7 +213,7 @@ export function createMcp(ctx) {
       return text(`Light ${on ? "on" : "off"}.`);
     },
     request_start({ file, preset = "safe" }, where) {
-      const r = requests.create({ file: String(file), preset, by: "agent" });
+      const r = requests.create({ file: String(file), preset, by: "agent", agentName: agentLabel(where.agentName) });
       return text(`Asked the owner. Nothing starts until they approve in the Holdfast app: ${link_(where, r.id)}. ${r.detail.warnings.join(" ")} Follow it with get_request.`, { request_id: r.id, status: r.status, approveAt: link_(where, r.id), warnings: r.detail.warnings, checklist: r.detail.checklist });
     },
     async get_request({ request_id, wait_seconds = 0 }) {
@@ -207,12 +225,12 @@ export function createMcp(ctx) {
       const st = { request_id: r.id, file: r.file, status: r.status, step: r.detail?.step ?? null, error: r.detail?.error ?? null };
       return text(`${r.file}: ${r.status}${st.step ? `, ${st.step}` : ""}${st.error ? ` (${st.error})` : ""}.`, st);
     },
-    request_resume() { model.alert("agent-ask", "Claude asks you to resume the paused print. Check the vat and plate, then resume on the printer's screen."); return text("Asked the owner to resume on the printer's screen."); },
-    request_stop() { model.alert("agent-ask", "Claude asks you to stop the print. Stop it on the printer's screen, or press Pause in Holdfast first."); return text("Asked the owner to stop it on the printer's screen. If it's urgent, pause_print now."); },
+    request_resume(_, where) { model.alert("agent-ask", `${agentLabel(where.agentName)} asks you to resume the paused print. Check the vat and plate, then resume on the printer's screen.`); return text("Asked the owner to resume on the printer's screen."); },
+    request_stop(_, where) { model.alert("agent-ask", `${agentLabel(where.agentName)} asks you to stop the print. Stop it on the printer's screen, or press Pause in Holdfast first.`); return text("Asked the owner to stop it on the printer's screen. If it's urgent, pause_print now."); },
   };
 
   /** Handle one POST /mcp body (already parsed). Returns [status, body|null]. */
-  return async function handle(msg, { host, proto }) {
+  return async function handle(msg, { host, proto, agentName }) {
     const reply = (result) => [200, { jsonrpc: "2.0", id: msg.id, result }];
     const error = (code, message) => [200, { jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } }];
     if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return error(-32600, "Invalid request");
@@ -237,7 +255,7 @@ export function createMcp(ctx) {
         const args = msg.params?.arguments ?? {};
         const bad = badArgs(TOOLS.find((t) => t.name === name).inputSchema, args);
         if (bad) return reply(refuse(`${name}: ${bad}`));
-        try { return reply(await fn(args, { host, proto })); }
+        try { return reply(await fn(args, { host, proto, agentName })); }
         catch (e) { return reply(refuse(e.message)); }
       }
       default: return error(-32601, `Method not found: ${msg.method}`);

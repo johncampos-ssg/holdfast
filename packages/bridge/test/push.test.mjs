@@ -9,7 +9,7 @@ test("a push message decrypts on the receiving side", () => {
   const ua = crypto.createECDH("prime256v1"); ua.generateKeys();
   const auth = crypto.randomBytes(16);
   const sub = { keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } };
-  const body = encrypt(sub, JSON.stringify({ title: "Did it stick?" }));
+  const body = encrypt(sub, JSON.stringify({ title: "Print finished" }));
   const salt = body.subarray(0, 16), idlen = body[20], asPub = body.subarray(21, 21 + idlen), ct = body.subarray(21 + idlen);
   assert.equal(body.readUInt32BE(16), 4096);
   const shared = ua.computeSecret(asPub);
@@ -19,5 +19,5 @@ test("a push message decrypts on the receiving side", () => {
   d.setAuthTag(ct.subarray(ct.length - 16));
   const plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
   assert.equal(plain[plain.length - 1], 2, "last-record delimiter");
-  assert.deepEqual(JSON.parse(plain.subarray(0, -1)), { title: "Did it stick?" });
+  assert.deepEqual(JSON.parse(plain.subarray(0, -1)), { title: "Print finished" });
 });

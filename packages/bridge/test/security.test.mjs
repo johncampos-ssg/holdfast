@@ -13,7 +13,7 @@ import { isPrivateCaller, hostOf } from "../src/server.mjs";
 import { addressProblem } from "../src/setup.mjs";
 import { openStore } from "../src/store.mjs";
 import { Model } from "../src/model.mjs";
-import { badArgs, TOOLS } from "../src/mcp.mjs";
+import { badArgs, TOOLS, Presence, agentLabel } from "../src/mcp.mjs";
 import { readEntry, makeZip, bottomCheck, buildModel } from "../../protocol/src/index.mjs";
 import { fileReport, Library } from "../src/send.mjs";
 import { safePp1 } from "../../fake-printer/src/index.mjs";
@@ -82,6 +82,34 @@ test("a report saved by an older version of the checks is made again", () => {
   const r = lib.get("old.pp1").report;
   assert.equal(r.exposureS, 2);
   assert.equal(r.transitionLayers, 8);
+  store.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("pause and resume replies are not shown as printer problems", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holdfast-codes-"));
+  const store = openStore(dir), m = new Model(store);
+  const rep = (state, code) => m.onMessage({ type: "print", action: "update", state, code, data: { filename: "a.pp1", curr_layer: 3, total_layers: 9 } });
+  rep("printing", 200); rep("paused", 401);
+  assert.equal(m.s.job.problem ?? null, null);
+  rep("printing", 501);
+  assert.equal(m.s.job.problem ?? null, null);
+  rep("printing", 10101);
+  assert.ok(m.s.job.problem, "a real error code still shows");
+  rep("printing", 200);
+  assert.equal(m.s.job.problem, null, "and clears when the printer is fine again");
+  store.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("Forget ends an agent's sessions; agents are named in plain words", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holdfast-presence-"));
+  const store = openStore(dir), p = new Presence(store);
+  const id = p.start({ clientInfo: { name: "claude-code" } });
+  assert.equal(p.list()[0].name, "claude-code");
+  p.forget("claude-code");
+  assert.equal(p.list().length, 0);
+  assert.equal(p.touch(id), false, "its old session must connect again");
+  assert.equal(agentLabel("claude-code"), "Claude Code");
+  assert.equal(agentLabel(null), "Your agent");
   store.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 

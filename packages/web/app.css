@@ -66,8 +66,6 @@ body[data-conn="offline"] .conn-dot, body[data-conn="kicked"] .conn-dot, body[da
 .btn-quiet:hover:not(:disabled) { border-color: var(--ink); }
 .btn-pause { background: transparent; color: var(--ink); border-color: var(--ink); min-width: 92px; }
 body[data-phase="printing"] .btn-pause:not(:disabled), body[data-phase="starting"] .btn-pause:not(:disabled) { background: var(--ink); color: var(--paper); }
-.btn-held { background: var(--held); border-color: var(--held); color: var(--paper); }
-.btn-dropped { background: transparent; color: var(--failed); border-color: var(--failed); }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 8px 14px; min-height: 44px;
   background: rgb(255 255 255 / 0.1); color: var(--on-device); font-size: 13px; font-weight: 500; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
@@ -103,8 +101,7 @@ main { padding: var(--gap); max-width: 1320px; margin: 0 auto; }
 /* phase colours: the headline mark, the number and the bars carry the state */
 body[data-phase="paused"] { --accent: var(--paused); }
 body[data-phase="finished"] { --accent: var(--check); }
-body[data-phase="held"] { --accent: var(--held); }
-body[data-phase="dropped"], body[data-phase="error"], body[data-phase="stopped"] { --accent: var(--failed); }
+body[data-phase="error"], body[data-phase="stopped"] { --accent: var(--failed); }
 body[data-conn="offline"] .big, body[data-conn="kicked"] .big, body[data-conn="held"] .big, body[data-conn="released"] .big { color: var(--offline); }
 body[data-conn="offline"] .headline::before, body[data-conn="kicked"] .headline::before, body[data-conn="released"] .headline::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--offline); }
 
@@ -138,7 +135,7 @@ body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minma
 .vatlock { margin-top: calc(var(--gap) * 1.25); padding: var(--gap); border-radius: var(--r-slab); border: 1px solid var(--line); }
 .vatlock h2 { font-size: 18px; font-weight: 600; }
 .vatlock p { margin-top: 6px; color: var(--muted); max-width: 62ch; }
-.steps { margin: 14px 0 16px; padding-left: 20px; display: grid; gap: 6px; max-width: 62ch; }
+.vatlock .steps { margin: 14px 0 16px; padding-left: 20px; display: grid; gap: 6px; max-width: 62ch; }
 .tick { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; cursor: pointer; }
 .tick input, .checklist input, .preset input { width: 20px; height: 20px; accent-color: var(--ink); margin: 1px 0 0; flex: none; }
 
@@ -239,7 +236,7 @@ body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minma
 .lib-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 .hist-video { margin-top: 12px; width: 100%; max-width: 420px; aspect-ratio: 4 / 3; border-radius: var(--r-ctl); background: var(--device); }
 .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; }
-.badge.held { color: var(--held); } .badge.dropped, .badge.error, .badge.stopped { color: var(--failed); } .badge.finished { color: var(--check); } .badge.unsure { color: var(--paused); }
+.badge.error, .badge.stopped { color: var(--failed); } .badge.finished { color: var(--check); }
 .empty { margin-top: 28px; color: var(--muted); max-width: 56ch; }
 
 /* ---------- approval ---------- */
@@ -256,7 +253,9 @@ body[data-phase="finished"] .stage { grid-template-columns: minmax(0, 4fr) minma
 .warnings li.bad { background: color-mix(in srgb, var(--failed) 10%, var(--paper)); }
 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; }
 legend { font-weight: 600; font-size: 14px; margin-bottom: 8px; padding: 0; }
-.preset label, .checklist label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 14.5px; }
+.preset label { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; align-items: start; cursor: pointer; font-size: 14.5px; }
+.preset label small { grid-column: 2; }
+.checklist label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 14.5px; }
 .preset small { display: block; color: var(--muted); font-size: 12.5px; }
 .typed { display: grid; gap: 6px; font-size: 14px; font-weight: 500; }
 .typed input { font: inherit; font-size: 16px; padding: 10px 12px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
@@ -272,11 +271,11 @@ legend { font-weight: 600; font-size: 14px; margin-bottom: 8px; padding: 0; }
 .setup-current { margin-top: 14px; max-width: 58ch; color: var(--muted); }
 .setup-current b { color: var(--ink); font-weight: 500; }
 body[data-demo="1"] .setup-current b:first-child { color: var(--paused); }
-.steps { list-style: none; padding: 0; margin-top: 36px; max-width: 760px; border-top: 1px solid var(--line); }
-.steps > li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 12px; padding: 26px 0 28px; border-bottom: 1px solid var(--line); }
+#view-setup .steps { list-style: none; padding: 0; margin-top: 36px; max-width: 760px; border-top: 1px solid var(--line); }
+#view-setup .steps > li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 12px; padding: 26px 0 28px; border-bottom: 1px solid var(--line); }
 .step-n { font-family: var(--display); font-weight: 200; font-size: 64px; line-height: 0.8; color: var(--muted); font-variant-numeric: tabular-nums; }
-.steps h2 { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
-.steps p { max-width: 60ch; }
+#view-setup .steps h2 { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+#view-setup .steps p { max-width: 60ch; }
 .step-aside { margin-top: 8px; color: var(--muted); font-size: 13.5px; }
 .setup-form { margin-top: 14px; display: grid; gap: 6px; }
 .setup-form label { font-size: 13px; font-weight: 500; color: var(--muted); }
@@ -286,20 +285,13 @@ body[data-demo="1"] .setup-current b:first-child { color: var(--paused); }
   width: min(100%, 15ch); border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--paper); color: var(--ink);
 }
 .setup-row input:focus { outline: 2px solid var(--ink); outline-offset: 1px; border-color: var(--ink); }
-.found { margin-top: 16px; }
-.found-text { font-weight: 600; }
+.found-text { font-weight: 600; margin-top: 14px; }
 .found-text::before { content: ""; display: inline-block; width: 10px; height: 10px; background: var(--ink); margin-right: 10px; vertical-align: 0.05em; }
-.found .btn { margin-top: 14px; }
-.setup-foot { margin-top: 22px; max-width: 62ch; color: var(--muted); font-size: 13.5px; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 
-/* ---------- connect Claude ---------- */
-.mark { width: 10px; height: 10px; background: var(--ink); transform: translateY(1px); }
-.mark.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .ap-by { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-.foot .link-btn { color: inherit; font-weight: 400; margin-left: 4px; padding: 0; }
+.foot .link-btn { color: inherit; font-weight: 400; margin: 0 0 0 4px; padding: 0; }
 .foot .link-btn:hover { color: var(--ink); }
-.agent-key { margin-top: 18px; max-width: 760px; }
 .cmd {
   margin: 10px 0 4px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--soft); border: 1px solid var(--line);
   font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;

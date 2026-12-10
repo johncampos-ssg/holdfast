@@ -80,10 +80,6 @@ components:
     rounded: "{rounded.control}"
     padding: "10px 16px"
     height: "44px"
-  button-held:
-    backgroundColor: "{colors.held-green}"
-    textColor: "#ffffff"
-    rounded: "{rounded.control}"
   slab:
     backgroundColor: "{colors.device}"
     textColor: "{colors.on-device}"
@@ -127,7 +123,7 @@ Monochrome paper-and-ink with four state colours that only appear when something
 ### State colours (each means exactly one thing)
 - **Check Violet** (#5b3df5 / dark #9d8cff): a finished print (the end-photo moment) and the UV flash in 3D. Never used as success.
 - **Paused Amber** (#9a5b00 / dark #e3a64a): paused; settings that differ from the safe profile; the demo label.
-- **Held Green** (#1e7d4f / dark #4cc38a): only after a person says the part held; the connected dot.
+- **Connected Green** (#1e7d4f / dark #4cc38a): the connected dot, an agent that is connected, and a successful setup.
 - **Failed Red** (#c2352b / dark #ff7a6e): dropped part, error, blocked file, form errors.
 
 ### Neutral
@@ -141,7 +137,7 @@ Monochrome paper-and-ink with four state colours that only appear when something
 ### Named Rules
 **The One Meaning Rule.** A state colour is never decoration. If a colour shows, a person should be able to say what it means.
 
-**The Violet Is Not Green Rule.** The printer saying "finished" is violet until a person answers. Green is earned.
+**The Violet Is Not Green Rule.** A finished print is violet, never green: the printer only knows its program ended.
 
 ## Typography
 
@@ -152,7 +148,7 @@ Monochrome paper-and-ink with four state colours that only appear when something
 
 ### Hierarchy
 - **Display** (200, clamp(7.5rem, 15vw, 14rem), 0.8): the progress percentage. Unit (%) at about a third the size, muted.
-- **Title** (200, clamp(3.5rem, 7vw, 6rem), 0.9, uppercase): page titles (Send a print, Prints, Connect your printer).
+- **Title** (200, clamp(3.5rem, 7vw, 6rem), 0.9, uppercase): page titles (Send a print, Prints, Setup).
 - **Step numeral** (200, 64px, 0.8, muted): the setup steps' numbers.
 - **Heading** (Inter 600, 15–17px): panel and step headings, sentence case.
 - **Body** (Inter 400, 15px, 1.5): prose, max about 60ch.
@@ -185,7 +181,6 @@ Slab corners 20px, controls 10px, bar ends 4px; the four gauges use a 7px bar. P
 - **Shape:** 10px corners, 44px minimum height.
 - **Primary:** ink fill, paper text, 10px 16px.
 - **Quiet:** transparent with a line border; border turns ink on hover.
-- **Held:** green fill, white text, only for "It held".
 - **Hold to start:** fills violet left to right over 1.1s; releasing early cancels.
 - **Pressed:** scale 0.97. Disabled: 38% opacity.
 

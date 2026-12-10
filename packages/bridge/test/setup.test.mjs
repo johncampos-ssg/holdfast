@@ -26,9 +26,7 @@ function startBridge() {
 }
 const stopBridge = () => new Promise((r) => { bridge.once("exit", r); bridge.kill("SIGTERM"); });
 const get = async (p) => (await fetch(base + p)).json();
-let cookie = "";
-const asPerson = (go) => go();   // actions from the app's own page
-const post = (p, body) => asPerson(() => fetch(base + p, { method: "POST", headers: { Origin: base, ...(cookie && { Cookie: cookie }), "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }));
+const post = (p, body) => fetch(base + p, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
 async function until(fn, ms = 10000, what = "condition") { const t0 = Date.now(); for (;;) { let v; try { v = await fn(); } catch {} if (v) return v; if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}\n${logs}`); await sleep(100); } }
 
 startBridge();

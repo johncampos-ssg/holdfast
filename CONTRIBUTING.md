@@ -7,7 +7,7 @@ anything else.
 
 - **A person approves every start.** No code path, setting or agent may start, resume or stop a print without the
   owner in the app.
-- **Pause is always allowed**, for everyone, with no PIN and no confirmation.
+- **Pause is always allowed**, for everyone, with no confirmation.
 - **Never send** file delete, firmware update, axis moves, release-film reset, "ignore warning" or exposure tests to
   the printer. The allowlist in `packages/protocol/src/constants.mjs` is the only way out.
 - **Uploads never overwrite and never retry** on their own.

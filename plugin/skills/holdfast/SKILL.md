@@ -45,13 +45,13 @@ paste it to you. Call `connect_holdfast` with the address in it.
 2. Read the report back in plain words: layers, height, time, resin, and the bottom layers. **Weak bottom layers**
    (too few, too short, or lifting too fast) are the most common reason a part ends up stuck to the vat film instead
    of the plate: say so clearly. Holdfast makes the owner type the file name to start a weak file anyway.
-3. If the printer is busy, or the vat lock is on (the last print hasn't been answered yet), explain what the owner
-   needs to do first.
+3. If the printer is busy, or the vat lock is on (after a stopped or failed print, the owner checks the vat in
+   Holdfast first), explain what the owner needs to do first.
 4. `request_start`, give the link, and remind them what the checklist covers: plate clean and tight, vat clean with
    no cured bits, resin stirred and past the minimum line, lid closed.
 5. `get_request` until it's printing or failed. Tell them when the first layer is under way.
 
-## After a print the owner says held
+## After a print
 
 One step at a time, waiting for them between steps: gloves on; let it drip; remove the part with the plastic scraper
 (never metal); wash in alcohol; let it dry fully; cure under UV. Clean the plate and check the vat for bits before the

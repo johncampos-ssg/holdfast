@@ -40,7 +40,7 @@ async function post(url, method, params, sid) {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(method === "tools/call" ? 120000 : 8000) });
 }
 /** One request to Holdfast. Opens a session first (saying who we are), and opens a new one if Holdfast restarted. */
-async function bridge(method, params, url = conf.url) {
+async function bridge(method, params, url = conf.url, retried = false) {
   if (method === "initialize") {
     const r = await post(url, "initialize", params);
     session = r.headers.get("mcp-session-id");
@@ -48,15 +48,23 @@ async function bridge(method, params, url = conf.url) {
     return j.result;
   }
   if (!session || url !== conf.url) {
-    const r = await post(url, "initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: client || { name: "Claude Code (Holdfast plugin)", version: "0.1.2" } });
+    const r = await post(url, "initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: client || { name: "Claude Code (Holdfast plugin)", version: "0.1.4" } });
     session = r.headers.get("mcp-session-id"); await r.json();
   }
   let r = await post(url, method, params, session);
-  if (r.status === 404) { session = null; return bridge(method, params, url); }   // Holdfast restarted: say hello again
+  if (r.status === 404 && !retried) { session = null; return bridge(method, params, url, true); }   // Holdfast restarted: say hello again, once
   const j = await r.json();
-  if (j.error) throw new Error(j.error.message);
+  if (j.error) { const e = new Error(j.error.message); e.fromHoldfast = true; throw e; }
   return j.result;
 }
+// A file report in one plain paragraph; missing facts are left out rather than shown as "null".
+const describe = (r) => {
+  const ml = (v) => `${Number(v) >= 10 ? Math.round(Number(v)) : Number(v).toFixed(1)} mL`;
+  const facts = [r.layers && `${r.layers} layers`, r.heightMm && `${r.heightMm} mm tall`, r.estimateMin && `about ${r.estimateMin} min`, r.resinMl && ml(r.resinMl)].filter(Boolean).join(", ");
+  const bottom = r.bottomLayers ? ` Bottom: ${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s${r.transitionLayers ? `, then ${r.transitionLayers} transition layers stepping down` : ""}.` : "";
+  const normal = r.exposureS != null ? ` Normal exposure ${r.exposureS} s.` : "";
+  return `${facts || "Checked"}.${bottom}${normal} ${r.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${(r.bottomWhy || []).join("; ")}.`}`;
+};
 const unreachable = () => text(`Can't reach Holdfast at ${conf.url}. Check that the computer running Holdfast is on and on the same network (or Tailscale), then try again.`, true);
 
 // "192.168.1.50" -> http://192.168.1.50:7100. An https address (a tailscale serve or Caddy proxy) is kept as given.
@@ -100,7 +108,7 @@ async function localFile(name, args) {
   const r = await fetch(`${conf.url}/api/v1/${route}?name=${encodeURIComponent(fileName)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: buf, signal: AbortSignal.timeout(300000) });
   const j = await r.json();
   if (!r.ok) return text(j.error || `Holdfast couldn't take that file (HTTP ${r.status}).`, true);
-  const rep = `${j.layers} layers, ${j.heightMm} mm tall, about ${j.estimateMin} min, ${j.resinMl ?? "?"} mL. Bottom: ${j.bottomLayers} × ${j.bottomExposureS} s at ${j.bottomLiftMmS} mm/s${j.transitionLayers ? `, then ${j.transitionLayers} transition layers stepping down` : ""}. Normal exposure ${j.exposureS} s. ${j.bottomOk ? "Bottom layers look safe." : `Weak bottom layers: ${(j.bottomWhy || []).join("; ")}.`}`;
+  const rep = describe(j);
   return { content: [{ type: "text", text: name === "add_file" ? `Added ${fileName} to Holdfast and checked it. ${rep} It goes to the printer only after the owner approves a start.` : rep }], structuredContent: j };
 }
 
@@ -110,7 +118,7 @@ async function callTool(name, args) {
   try {
     if (name === "add_file" || name === "check_file") return await localFile(name, args);   // always from this computer
     return await bridge("tools/call", { name, arguments: args || {} });
-  } catch { return unreachable(); }
+  } catch (e) { return e.fromHoldfast ? text(e.message, true) : unreachable(); }
 }
 
 async function handle(msg) {
@@ -121,10 +129,11 @@ async function handle(msg) {
     case "initialize": {
       client = msg.params?.clientInfo ? { ...msg.params.clientInfo } : null;
       let instructions = OFFLINE_INSTRUCTIONS;
-      if (conf.url) try { instructions = (await bridge("initialize", msg.params)).instructions; } catch {}
+      if (conf.url) try { instructions = (await bridge("initialize", msg.params)).instructions; }
+        catch { instructions = `Holdfast at ${conf.url} isn't answering right now. If the owner asks about the printer, say so and suggest checking that the computer running Holdfast is on. Never invent printer status.`; }
       const asked = msg.params?.protocolVersion;
       return reply({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1], capabilities: { tools: { listChanged: true }, prompts: { listChanged: true } },
-        serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.2" }, instructions });
+        serverInfo: { name: "holdfast", title: "Holdfast", version: "0.1.4" }, instructions });
     }
     case "ping": return reply({});
     case "tools/list": {

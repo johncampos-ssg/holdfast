@@ -142,7 +142,7 @@ export const CHECKLIST = [
 export class Requests {
   constructor(store, model, link, lib, { log, watchMs } = {}) { this.store = store; this.model = model; this.link = link; this.lib = lib; this.log = log; this.watchMs = watchMs; this.live = new Map(); }
 
-  create({ file, usb = false, preset = "safe", by = "person" }) {
+  create({ file, usb = false, preset = "safe", by = "person", agentName = null }) {
     if (!["safe", "smart"].includes(preset)) throw new Error("preset must be safe or smart");
     const u = usb ? null : this.lib.get(file);
     if (!usb && !u) throw new Error(`"${file}" is not in the library.`);
@@ -153,10 +153,10 @@ export class Requests {
     if (!usb && !u.good) warnings.push("This file isn't on the printer yet. It will be sent first.");
     if (this.model.s.vatLock?.on) warnings.push(`Vat lock is on: ${this.model.s.vatLock.reason}`);
     const r = { id: crypto.randomUUID(), kind: "start", file, createdAt: Date.now(), status: "pending",
-      detail: { usb, preset, by, report, warnings, checklist: CHECKLIST, md5: u?.md5 ?? null, needsTypedName: !!(report && !report.bottomOk) } };
+      detail: { usb, preset, by, agentName, report, warnings, checklist: CHECKLIST, md5: u?.md5 ?? null, needsTypedName: !!(report && !report.bottomOk) } };
     this.store.saveRequest(r);
     this.live.set(r.id, r);
-    this.model.alert("request", by === "agent" ? `Claude asks to start ${file}. Review it in Holdfast.` : `Waiting for you: start ${file}?`, { requestId: r.id });
+    this.model.alert("request", by === "agent" ? `${agentName || "Your agent"} asks to start ${file}. Review it in Holdfast.` : `Waiting for you: start ${file}?`, { requestId: r.id });
     this.syncPending();
     return r;
   }
@@ -168,7 +168,7 @@ export class Requests {
   /** Requests still waiting for a person, for the app ("Claude asks to start …") and for get_status. */
   syncPending() {
     this.model.s.requests = [...this.live.values()].filter((r) => r.status === "pending" && Date.now() - r.createdAt <= REQUEST_TTL)
-      .map((r) => ({ id: r.id, file: r.file, by: r.detail.by, createdAt: r.createdAt }));
+      .map((r) => ({ id: r.id, file: r.file, by: r.detail.by, agentName: r.detail.agentName ?? null, createdAt: r.createdAt }));
     this.model.changed();
   }
 

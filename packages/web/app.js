@@ -27,6 +27,7 @@ let scene = null, sceneModelFor = null, view = "3d";
 // ---------------- routing ----------------
 const TABS = { "/": "now", "/send": "send", "/prints": "prints", "/setup": "setup" };
 function show(tab, push = true) {
+  if (push) window.scrollTo(0, 0);   // a new page starts at its top
   for (const v of ["now", "send", "prints", "setup"]) $(`#view-${v}`).hidden = v !== tab;
   for (const a of $$(".tabs a")) a.toggleAttribute("aria-current", a.dataset.tab === tab), a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : 0;
   if (push) history.pushState(null, "", Object.keys(TABS).find((k) => TABS[k] === tab));
@@ -58,7 +59,7 @@ function connect() {
 // ---------------- rendering ----------------
 const HEAD = {
   idle: "Ready", starting: "Warming up", printing: "Printing", paused: "Paused", finished: "Finished",
-  dropped: "Nothing on the plate", unsure: "Not sure it held", stopped: "Stopped", error: "Ended with an error",
+  stopped: "Stopped", error: "Ended with an error",
 };
 const CONN = { setup: "Not set up", starting: "Starting", connecting: "Connecting", online: "Connected", offline: "Offline", kicked: "In use elsewhere", held: "Waiting for you", released: "Disconnected" };
 
@@ -111,14 +112,16 @@ function render() {
   const alert = S.alerts?.[0];
   if (!["online", "released", "setup"].includes(c.state) && c.detail) { n.hidden = false; n.textContent = c.detail; }
   else if (j?.problem) { n.hidden = false; n.innerHTML = `<b>The printer reports a problem:</b> ${esc(j.problem)}. Check its screen.`; }
-  else if (S.requests?.find((r) => r.by === "agent")) { const r = S.requests.find((x) => x.by === "agent"); n.hidden = false; n.innerHTML = `<b>Claude asks to start ${esc(r.file)}.</b> Nothing starts until you approve. <button class="link-btn" type="button" data-review="${esc(r.id)}">Review</button>`; }
+  else if (S.requests?.find((r) => r.by === "agent")) { const r = S.requests.find((x) => x.by === "agent"); n.hidden = false; n.innerHTML = `<b>${esc(r.agentName || "Your agent")} asks to start ${esc(r.file)}.</b> Nothing starts until you approve. <button class="link-btn" type="button" data-review="${esc(r.id)}">Review</button>`; }
   else if (alert && Date.now() - alert.at < 10 * 60000 && ["bottom-done", "problem", "approved", "agent-ask"].includes(alert.kind)) { n.hidden = false; n.textContent = alert.text; }
   else n.hidden = true;
 
   // pause: always available while something runs
   const pause = $("#pause");
   const busy = S.printer.status && S.printer.status !== "free";   // the printer may be busy before we know the file
-  pause.disabled = !(c.state === "online" && (["printing", "starting"].includes(phase) || busy));
+  pause.disabled = !(c.state === "online" && phase !== "paused" && (["printing", "starting"].includes(phase) || busy));
+  // The Send page's buttons follow the printer: "Printer busy" while a print runs, "Print this" after.
+  for (const b of $$("#library [data-print]")) { b.disabled = !!running; b.textContent = running ? "Printer busy" : "Print this"; }
   pause.textContent = phase === "paused" ? "Paused" : "Pause";
   $("#light").disabled = c.state !== "online";
   $("#light").setAttribute("aria-pressed", String(S.printer.light === 1));
@@ -157,7 +160,7 @@ function renderSlab(running, pct) {
   if (view === "cam") cap.innerHTML = S.camera.available ? (S.camera.live ? `<span class="live-dot" aria-hidden="true"></span><b>Live</b> from the printer's camera` : "<b>Camera</b> starting") : esc(S.camera.detail);
   else if (view === "replay") cap.innerHTML = `<b>Time-lapse</b> of ${esc(last?.file ?? "the last print")}`;
   else if (!ep.hidden) cap.innerHTML = `<b>End photo</b> taken with the light on, plate raised`;
-  else cap.innerHTML = file ? `<b>${esc(file)}</b> ${running ? `layer ${j.layer ?? 0}${j.total ? ` of ${j.total}` : ""}` : ""}${sceneModelFor === file ? "" : sceneModelFor === `none:${file}` ? " <span>(started outside Holdfast, so there's no 3D model)</span>" : ""}` : "The build plate, parked";
+  else cap.innerHTML = file ? `<b>${esc(file)}</b> ${running ? `layer ${j.layer ?? 0}${j.total ? ` of ${j.total}` : ""}` : ""}${sceneModelFor === file ? "" : sceneModelFor === `none:${file}` ? " <span>(no 3D model for this file)</span>" : ""}` : "The build plate, parked";
   if (!scene) return;
   // Ask for a file's 3D model once. A print started on the touchscreen or another app has none: remember that,
   // instead of asking again on every update.
@@ -173,7 +176,7 @@ function renderSlab(running, pct) {
 
 function renderFacts() {
   const j = S.job, st = j?.settings || {}, P = S.printer;
-  const row = (k, v) => (v == null || v === "" ? "" : `<dt>${esc(k)}</dt><dd>${v}</dd>`);
+  const row = (k, v) => (v == null || v === false || v === "" ? "" : `<dt>${esc(k)}</dt><dd>${v}</dd>`);
   // The recipe: bottom layers against normal layers, side by side, then the rest.
   const s = (x, u) => (x == null ? "–" : `${x}<small> ${u}</small>`);
   const bottomN = Number(st.bottom_layers ?? NaN);
@@ -357,7 +360,7 @@ async function loadLibrary() {
     const r = f.report || {};
     const facts = [r.layers && `${r.layers} layers`, r.heightMm && `${r.heightMm} mm tall`, r.resinMl && `${ml(r.resinMl)} resin`, r.estimateMin && `about ${fmtMin(r.estimateMin)}`].filter(Boolean).join(", ");
     return `<li class="lib-item">
-      <img class="lib-thumb" src="/api/v1/files/${encodeURIComponent(f.name)}/preview.png" alt="" loading="lazy">
+      ${r.hasPreview === false ? `<div class="lib-thumb" aria-hidden="true"></div>` : `<img class="lib-thumb" src="/api/v1/files/${encodeURIComponent(f.name)}/preview.png" alt="" loading="lazy">`}
       <div><p class="lib-name">${esc(f.name)}</p><p class="lib-meta">${esc(facts || mb(f.size))}${f.onPrinter ? ". On the printer." : ""}</p>
         <p class="lib-check ${r.bottomOk ? "ok" : "bad"}">${r.bottomOk ? `Bottom layers hold: ${r.bottomLayers} × ${r.bottomExposureS} s, lifting at ${r.bottomLiftMmS} mm/s` : esc((r.bottomWhy || ["can't check the bottom layers"]).join("; "))}</p></div>
       <div class="lib-actions"><button class="btn" data-print="${esc(f.name)}" type="button" ${busy ? "disabled" : ""}>${busy ? "Printer busy" : "Print this"}</button></div>
@@ -400,9 +403,11 @@ async function reviewRequest(id) {
 function openApproval(req) {
   const file = req.file, d = req.detail, r = d.report || {};
   $("#ap-by").hidden = d.by !== "agent";
+  $("#ap-by").textContent = `${d.agentName || "Your agent"} asked for this start. You decide.`;
   $("#ap-file").textContent = file;
-  $("#ap-preview").src = `/api/v1/files/${encodeURIComponent(file)}/preview.png`;
-  const row = (k, v) => (v == null ? "" : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
+  $("#ap-preview").hidden = r.hasPreview === false;
+  if (r.hasPreview !== false) $("#ap-preview").src = `/api/v1/files/${encodeURIComponent(file)}/preview.png`;
+  const row = (k, v) => (v == null || v === false || v === "" ? "" : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
   $("#ap-report").innerHTML = [row("Layers", r.layers), row("Height", r.heightMm && `${r.heightMm} mm`), row("Bottom", r.bottomLayers != null && `${r.bottomLayers} × ${r.bottomExposureS} s at ${r.bottomLiftMmS} mm/s${r.transitionLayers ? `, then ${r.transitionLayers} stepping down` : ""}`),
     row("Exposure", r.exposureS != null && `${r.exposureS} s`), row("Resin", r.resinMl && ml(r.resinMl)), row("Time", r.estimateMin && `about ${fmtMin(r.estimateMin)}`)].join("");
   $("#ap-warnings").innerHTML = d.warnings.map((w) => `<li class="${/Weak/.test(w) ? "bad" : ""}">${esc(w)}</li>`).join("");
@@ -448,7 +453,6 @@ async function loadHistory() {
   let list = [];
   try { list = await api("/prints"); } catch {}
   $("#history-empty").hidden = list.length > 0;
-  const word = { held: "Held", dropped: "Nothing on the plate", unsure: "Not sure" };
   $("#history").innerHTML = list.map((p) => {
     const st = p.end_state || "printing";
     const label = (p.end_state === "finished" ? "Finished" : p.end_state === "stopped" ? "Stopped" : p.end_state === "error" ? "Error" : "Printing");
@@ -484,7 +488,7 @@ async function setupPush() {
       await api("/push/test", {});
     } catch (err) { flash(err.message); }
   });
-  row.append(btn);
+  row.append(" ", btn);
 }
 
 // ---------------- start ----------------
@@ -527,7 +531,7 @@ function renderAgents() {
   $("#agents-wrap").hidden = !list.length;
   // An agent connected while Setup is open: setup is done. Say so, then go to the printer.
   if (setupBaseline === "pending") { setupBaseline = baselineOf(list); return; }
-  const joined = setupBaseline && list.find((a) => (a.connectedAt || 0) > (setupBaseline[a.name] ?? 0));
+  const joined = setupBaseline && S?.setup?.configured && list.find((a) => (a.connectedAt || 0) > (setupBaseline[a.name] ?? 0));
   if (joined && !leaving && !$("#view-setup").hidden) {
     $("#agent-joined-name").textContent = `${AGENT_NAMES[joined.name] || joined.name} is connected`;
     $("#agent-joined").hidden = false; $("#agent-waiting").hidden = true;

@@ -7,6 +7,7 @@ import { codeText, wifiWord } from "../../protocol/src/index.mjs";
 //   idle | starting | printing | paused | finished | stopped | error
 // After a stopped or failed print, the vat lock asks for a vat check before the next start.
 const ACTIVE = new Set(["starting", "printing", "paused"]);
+const NORMAL_CODES = new Set([0, 200, 401, 501, 502, 601, 607]);
 
 export class Model extends EventEmitter {
   constructor(store) {
@@ -143,10 +144,11 @@ export class Model extends EventEmitter {
       this.emit("layer", { layer: j.layer, peel: j.peel ?? null, resin: this.s.temps.resin, progress: j.progress });
       if (j.settings?.bottom_layers && j.layer === Number(j.settings.bottom_layers) + 1) this.alert("bottom-done", "Bottom layers are done. This is the moment to look under the plate.");
     }
-    if (msg.code != null && ![0, 200].includes(Number(msg.code))) {
+    // Pause (401), resume (501, 502) and stop (601, 607) answers are normal replies, not problems.
+    if (msg.code != null && !NORMAL_CODES.has(Number(msg.code))) {
       j.problem = `code ${msg.code} ${codeText(msg.code)}`.trim();
       if (/wait/.test(st)) this.alert("problem", `The printer is waiting: ${j.problem}. Check its screen.`);
-    }
+    } else if (msg.code != null) j.problem = null;
     // Phase from the printer's word.
     if (/finish|complete/.test(st)) return this.endJob("finished");
     if (/stop|cancel/.test(st)) return this.endJob("stopped");
@@ -161,6 +163,8 @@ export class Model extends EventEmitter {
     // Same file still running after a bridge restart: re-attach to the saved print instead of making a new one.
     const prev = this.printId ? this.store.print(this.printId) : null;
     if (prev && prev.file === d.filename && !prev.ended_at) { this.s.job.startedAt = prev.started_at; this.store.event("reattach", `Re-attached to ${d.filename}`); return; }
+    // A different file now: the earlier one ended without the printer saying how. Close its record.
+    if (prev && !prev.ended_at) this.store.updatePrint(prev.id, { ended_at: Date.now(), end_state: "unknown" });
     this.printId = this.store.startPrint({ file: d.filename, startedAt: Date.now(), total: d.total_layers, settings: d.settings, modelKey: d.filename });
     this.peel = []; this.lastLayer = 0;
     this.persist();
@@ -169,7 +173,7 @@ export class Model extends EventEmitter {
 
   onFree() {
     // We believed a print was running (saved before a bridge restart), but the printer is free: it ended while
-    // nobody was watching. We can't know how, so it is "finished, not checked" with the vat lock on.
+    // nobody was watching. We can't know how: it shows as finished, with a note to look at the plate.
     if (!this.s.job && ACTIVE.has(this.s.phase)) {
       const pr = this.printId ? this.store.print(this.printId) : null;
       this.s.job = { file: pr?.file ?? "the last print", layer: pr?.last_layer ?? 0, total: pr?.total_layers ?? null };

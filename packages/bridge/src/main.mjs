@@ -122,7 +122,7 @@ model.on("finished", async ({ printId, file }) => {
   timelapse.build(printId).catch((e) => log(`time-lapse failed: ${e.message}`));
   push.send({ title: "Print finished", body: `${file} finished. Have a look at the plate.`, tag: "finished", url: "/", urgent: true, ...(photo && { image: `/api/v1/prints/${printId}/photo.jpg` }) });
 });
-const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you", "agent-ask": "Claude is asking" };
+const PUSH_KINDS = { stopped: "Print stopped", error: "Print ended with an error", problem: "The printer needs you", paused: "Print paused", "bottom-done": "Look under the plate", request: "Waiting for you", "agent-ask": "Your agent is asking" };
 model.on("alert", (al) => { if (PUSH_KINDS[al.kind]) push.send({ title: PUSH_KINDS[al.kind], body: al.text, tag: al.kind, url: "/" }); });
 
 // ---- setup: check an address, then use it ----
@@ -169,14 +169,14 @@ await link.start();
 
 // Demo: keep the fake printer busy, so the app always has something to show.
 if (demoLoop) {
+  // Between prints, leave time to look at the end photo, the time-lapse and a vat check before the next one, and
+  // never start while a person's own start is under way.
   const tick = async () => {
     const free = !demoLoop.fake.printer.job && demoLoop.fake.printer.state === "free";
-    if (free && link.online) {
-      // After a finish, answer "held" by itself after a while (only in demo mode), then start the next print.
-      if (!["starting", "printing", "paused"].includes(model.s.phase) && !model.s.vatLock.on) {
-        if (Date.now() - (model.s.lastPrint?.at || 0) > 20000 / demoLoop.speed) demoLoop.fake.runPrint({ ...demoLoop.fake.printer.autoStart, filename: "demo-part.pp1" });
-      } else if (model.s.vatLock.on) model.vatChecked();
-    }
+    if (!free || !link.online || requests.running || ["starting", "printing", "paused"].includes(model.s.phase)) return;
+    const since = Date.now() - (model.s.lastPrint?.at || 0);
+    if (model.s.vatLock.on) { if (since > 30000) model.vatChecked(); return; }
+    if (since > 30000) demoLoop.fake.runPrint({ ...demoLoop.fake.printer.autoStart, filename: "demo-part.pp1" });
   };
   setInterval(() => tick().catch(() => {}), 3000);
 }

@@ -85,8 +85,8 @@ export function createServer(ctx) {
   }
 
   const routes = [];
-  // write: needs the app's own Origin (stops other websites). agent: an agent key works too. person: never with an agent
-  // key (approving, setup, connection and the vat check are for the person in the app).
+  // write: needs the app's own Origin (stops other websites). agent: a program that isn't a browser may call it too
+  // (add a file, ask for a start, pause, light). person: only from the app's own page.
   const route = (method, pattern, fn, { write = false, agent = false, person = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), fn, write, agent, person });
 
 
@@ -215,8 +215,7 @@ export function createServer(ctx) {
   // ---- agents: who has connected (by the name their app gives), for the Setup page ----
   route("GET", "/api/v1/agents", (req, res) => json(res, 200, presence.list()));
   route("POST", "/api/v1/agents/forget", async (req, res) => {
-    const { name } = await jsonBody(req); const all = store.get("agentsSeen", {});
-    delete all[String(name)]; store.set("agentsSeen", all); showAgents(); json(res, 200, { ok: true });
+    presence.forget(String((await jsonBody(req)).name)); json(res, 200, { ok: true });
   }, { write: true, person: true });
 
 
@@ -240,7 +239,7 @@ export function createServer(ctx) {
     const sid = req.headers["mcp-session-id"];
     if (msg?.method === "initialize") res.setHeader("Mcp-Session-Id", presence.start(msg.params));
     else if (sid && !presence.touch(String(sid))) return json(res, 404, { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32001, message: "Session expired: connect again." } });
-    const [code, out] = await mcp(msg, { host: req.headers.host, proto });
+    const [code, out] = await mcp(msg, { host: req.headers.host, proto, agentName: presence.nameOf(sid && String(sid)) });
     if (!out) { res.writeHead(code); return res.end(); }
     json(res, code, out);
   }
@@ -266,7 +265,7 @@ export function createServer(ctx) {
         if (!sameOrigin && !req.agent) return fail(res, 403, "Writes must come from the Holdfast app itself.");
       }
       if (r.person) {
-        if (req.headers.authorization) return fail(res, 403, "Agent keys can't do this. Only a person in the Holdfast app can.");
+        if (req.headers.authorization) return fail(res, 403, "Only a person in the Holdfast app can do this.");
       }
       req.sameOrigin = sameOrigin;
       const params = url.pathname.match(r.re).groups || {};

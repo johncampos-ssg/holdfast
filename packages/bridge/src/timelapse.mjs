@@ -65,7 +65,8 @@ export class Timelapse {
     fs.rmSync(this.framesDir(id), { recursive: true, force: true });   // the video stays; the frames go
     this.store.updatePrint(id, { timelapse: path.basename(out) });
     if (this.model.s.lastPrint?.id === id) { this.model.s.lastPrint.timelapse = path.basename(out); this.model.persist(); }
-    this.model.s.timelapse = null; this.model.changed();
+    if (this.model.s.timelapse?.printId === id) this.model.s.timelapse = null;   // a newer print may already be recording
+    this.model.changed();
     this.store.event("timelapse", `Time-lapse ready for print ${id}`);
     return out;
   }
